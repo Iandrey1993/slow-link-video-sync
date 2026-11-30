@@ -6,7 +6,7 @@
 
 Сейчас поддерживаются Twitch и YouTube, через [yt-dlp](https://github.com/yt-dlp/yt-dlp). Новый сайт — новый адаптер с тем же API.
 
-**[Интерактивная карта системы](https://iandrey1993.github.io/slow-link-video-sync/docs/system/architecture.html)**: схема, сценарии по шагам, правила, данные и настройки.
+**[Интерактивная карта системы](https://iandrey1993.github.io/slow-link-video-sync/docs/system/architecture.html?lang=ru)**: схема, сценарии по шагам, правила, данные и настройки. Карта на русском и английском, переключатель слева вверху.
 
 ## Как сделано
 
@@ -14,13 +14,13 @@
 
 Правила, по которым агент ведёт аналитику, — в [CLAUDE.md](CLAUDE.md). [docs/tools/check.py](docs/tools/check.py) автоматически проверяет структуру аналитики и ссылки, хук в `.claude/settings.json` запускает его после каждой правки. Файл тестов соответствует функции или группе функций аналитики, какой именно — написано в его первых строках.
 
-Аналитика — на русском.
+Карта есть на английском, подробное описание сервисов и функций — на русском.
 
 ## Устройство
 
 | Папка | Что |
 |---|---|
-| `docs/` | аналитика: [описание по arc42](docs/system/README.md), [карта](docs/system/architecture.html), сервисы и их функции |
+| `docs/` | аналитика: [описание по arc42](docs/system/README.md), [карта](docs/system/architecture.html) с `model.js` на русском и `model.en.js` на английском, сервисы и их функции |
 | `server/` | сервер: `docker-compose.yml` с Caddy, `ms-cam-recorder` и адаптером `ms-adapter-ytdlp` |
 | `server/recorder/` | recorder на Python: стримеры и их каналы, слежение за стримом, захват, скачивание с сайтов через стеки, задания на сборку, события страниц, API |
 | `server/adapters/` | адаптеры сайтов: один Dockerfile, адаптер выбирает переменная `ADAPTER` |

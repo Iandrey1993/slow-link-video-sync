@@ -6,7 +6,7 @@ A server with a fast connection records live streams even while the home PC is o
 
 Twitch and YouTube are supported today, via [yt-dlp](https://github.com/yt-dlp/yt-dlp). A new site is a new adapter with the same API.
 
-**[Interactive system map](https://iandrey1993.github.io/slow-link-video-sync/docs/system/architecture.html)**: diagram, step-by-step scenarios, business rules, data and settings.
+**[Interactive system map](https://iandrey1993.github.io/slow-link-video-sync/docs/system/architecture.html?lang=en)**: diagram, step-by-step scenarios, business rules, data and settings. The map is in English and Russian (switch in the top left corner).
 
 ## How it was built
 
@@ -14,13 +14,13 @@ I wrote the requirements, architecture and specification: an [arc42](docs/system
 
 The rules the agent follows when writing the specification are in [CLAUDE.md](CLAUDE.md). [docs/tools/check.py](docs/tools/check.py) automatically checks the structure and links of the specification; a hook in `.claude/settings.json` runs it after every edit. Each test file covers one function or group of functions of the specification and names them in its first lines.
 
-The specification is written in Russian.
+The map is available in English; the detailed specification of services and functions is written in Russian.
 
 ## Layout
 
 | Folder | What |
 |---|---|
-| `docs/` | specification: [arc42 description](docs/system/README.md), [map](docs/system/architecture.html), services and their functions |
+| `docs/` | specification: [arc42 description](docs/system/README.md), [map](docs/system/architecture.html) with `model.js` (Russian) and `model.en.js` (English), services and their functions |
 | `server/` | server: `docker-compose.yml` with Caddy, `ms-cam-recorder` and the `ms-adapter-ytdlp` adapter |
 | `server/recorder/` | recorder in Python: streamers and their channels, stream watching, capture, downloading from sites through per-record stacks, build tasks, page events, API |
 | `server/adapters/` | site adapters: one Dockerfile, the adapter is chosen by the `ADAPTER` variable |

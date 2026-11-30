@@ -6,6 +6,7 @@
 - функции сервисов: обязательные разделы по порядку и ссылка на сценарий;
 - README сервисов: ссылка на элемент карты;
 - model.js: все id, на которые ссылаются, существуют; правила и связи где-то используются;
+- model.en.js: та же структура, что у model.js, отличаются только тексты;
 - ссылки в .md: файлы и разделы существуют, ссылки на карту ведут на существующие id.
 """
 import os
@@ -96,6 +97,69 @@ for doc in re.findall(r"\bdoc: '([^']+)'", model):
     target = os.path.normpath(os.path.join(SYSTEM, doc.split('#')[0]))
     if not os.path.exists(target):
         errors.append(f'model.js: doc ведёт на несуществующий файл {doc}')
+
+# ---------------------------------------------------------------- model.en.js
+# Английская карта — полная копия model.js с переведёнными текстами. Всё, кроме текстов, должно совпадать:
+# id, координаты, связи, шаги, ссылки на правила, значения настроек, пути к описаниям.
+TEXT_KEYS = {'title', 'sub', 'subtitle', 'note', 'purpose', 'text', 'trigger', 'result', 'label', 'protocol',
+             'auth', 'where', 'call'}
+TEXT_CONTAINERS = {'types', 'linkKinds', 'duties', 'notes', 'fields'}
+JS_TOKEN = re.compile(r"""//[^\n]*|'(?:\\.|[^'\\])*'|[A-Za-z_$][\w$]*|-?\d+(?:\.\d+)?|[{}\[\]:,=;.]|\s+""")
+
+
+def model_skeleton(text):
+    """Токены модели, где каждая строка-текст заменена на <T>. Возвращает [(токен, номер строки)]."""
+    out, stack, key, pos, line = [], [], None, 0, 1
+    while pos < len(text):
+        m = JS_TOKEN.match(text, pos)
+        if not m:
+            raise ValueError(f'нераспознанный символ в строке {line}: {text[pos:pos + 20]!r}')
+        tok = m.group(0)
+        pos = m.end()
+        at = line
+        line += tok.count('\n')
+        if tok.isspace() or tok.startswith('//'):
+            continue
+        if tok in '{[':
+            stack.append(key)
+            key = None
+        elif tok in '}]':
+            if stack:
+                stack.pop()
+            key = None
+        elif tok == ',':
+            key = None
+        elif tok.startswith("'"):
+            if key in TEXT_KEYS or TEXT_CONTAINERS & set(stack):
+                out.append(('<T>', at))
+                continue
+        elif re.match(r'[A-Za-z_$]', tok) and JS_TOKEN.match(text, pos) and text[pos:pos + 1] == ':':
+            key = tok
+        out.append((tok, at))
+    return out
+
+
+en_path = os.path.join(SYSTEM, 'model.en.js')
+if not os.path.exists(en_path):
+    errors.append('model.en.js: файла нет, английская карта не откроется')
+else:
+    en = read(en_path)
+    try:
+        ru_skel, en_skel = model_skeleton(model), model_skeleton(en)
+    except ValueError as e:
+        errors.append(f'model.js / model.en.js: {e}')
+    else:
+        for i, (a, b) in enumerate(zip(ru_skel, en_skel)):
+            if a[0] != b[0]:
+                errors.append(f'model.en.js: структура расходится с model.js — строка {b[1]} «{b[0]}», '
+                              f'в model.js строка {a[1]} «{a[0]}»')
+                break
+        else:
+            if len(ru_skel) != len(en_skel):
+                errors.append('model.en.js: структура расходится с model.js — разная длина')
+        for s in re.findall(r"'(?:\\.|[^'\\])*'", re.sub(r'//[^\n]*', '', en)):
+            if re.search('[А-Яа-яЁё]', s):
+                warnings.append(f'model.en.js: русский текст в переводе: {s[:60]}')
 
 # ---------------------------------------------------------------- README системы
 readme_path = os.path.join(SYSTEM, 'README.md')

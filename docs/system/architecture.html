@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Карта Slow-Link Video Sync</title>
+<title>Slow-Link Video Sync</title>
 <style>
 :root {
   --bg: #f3f4f6; --panel: #ffffff; --canvas: #f9fafb; --text: #1f2328; --muted: #6b7280;
@@ -135,9 +135,10 @@ svg.focus .el:not(.on), svg.focus .lnk:not(.on), svg.focus .lbl:not(.on) { opaci
 <aside>
   <div class="head">
     <h1 id="title"></h1>
-    <button class="iconbtn" id="theme" title="Светлая или тёмная тема">◐</button>
+    <button class="iconbtn" id="lang"></button>
+    <button class="iconbtn" id="theme">◐</button>
   </div>
-  <div class="search"><input id="q" type="search" placeholder="Поиск: элемент, правило, поле, настройка…"></div>
+  <div class="search"><input id="q" type="search"></div>
   <div class="tabs" id="tabs"></div>
   <div class="list" id="list"></div>
 </aside>
@@ -147,9 +148,9 @@ svg.focus .el:not(.on), svg.focus .lnk:not(.on), svg.focus .lbl:not(.on) { opaci
     <g id="root"><g id="lg"></g><g id="ll"></g><g id="le"></g><g id="lt"></g></g>
   </svg>
   <div class="tools">
-    <button class="iconbtn" id="zin" title="Приблизить">+</button>
-    <button class="iconbtn" id="zout" title="Отдалить">−</button>
-    <button class="iconbtn" id="fit" title="Показать всё">Вписать</button>
+    <button class="iconbtn" id="zin">+</button>
+    <button class="iconbtn" id="zout">−</button>
+    <button class="iconbtn" id="fit"></button>
   </div>
   <div class="legend" id="legend"></div>
 </main>
@@ -157,10 +158,10 @@ svg.focus .el:not(.on), svg.focus .lnk:not(.on), svg.focus .lbl:not(.on) { opaci
   <div class="detail" id="detail"></div>
 </aside>
 
-<script src="model.js"></script>
 <script>
-(function () {
+window.startMap = function () {
   const M = window.MODEL;
+  const T = window.MAP_T;
   const NS = 'http://www.w3.org/2000/svg';
   const $ = (s) => document.querySelector(s);
   const svg = $('#map');
@@ -199,7 +200,7 @@ svg.focus .el:not(.on), svg.focus .lnk:not(.on), svg.focus .lbl:not(.on) { opaci
   const fmt = (s) => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
   const plain = (s) => String(s || '').replace(/`/g, '');
   const chip = (id, text) => `<a class="chip" data-go="${esc(id)}">${esc(text || id)}</a>`;
-  const KIND = { element: 'Элемент', link: 'Связь', rule: 'Правило', scenario: 'Сценарий', entity: 'Данные', setting: 'Настройка' };
+  const KIND = { element: T.element, link: T.link, rule: T.rule, scenario: T.scenario, entity: T.entity, setting: T.setting };
 
   // ------------------------------------------------------------ отрисовка
   function node(tag, attrs, parent) {
@@ -296,6 +297,14 @@ svg.focus .el:not(.on), svg.focus .lnk:not(.on), svg.focus .lbl:not(.on) { opaci
       `<span><b style="background:var(--t-${k})"></b>${esc(t)}</span>`).join('') + '</div>' +
     (M.meta.note ? `<div class="row">${esc(M.meta.note)}</div>` : '');
   $('#title').innerHTML = `${esc(M.meta.title)} <span>· ${esc(M.meta.subtitle)}</span>`;
+  document.title = `${T.map} ${M.meta.title}`;
+  $('#theme').title = T.theme; $('#q').placeholder = T.search;
+  $('#zin').title = T.zin; $('#zout').title = T.zout; $('#fit').title = T.fitTitle; $('#fit').textContent = T.fit;
+  $('#lang').textContent = T.otherLabel; $('#lang').title = T.otherTitle;
+  $('#lang').onclick = () => {
+    try { localStorage.setItem('slvs-lang', T.other); } catch (e) { /* нет доступа к хранилищу */ }
+    const u = new URL(location.href); u.searchParams.set('lang', T.other); location.href = u.href;
+  };
 
   // ------------------------------------------------------------ подсветка
   function clearFocus() {
@@ -353,7 +362,7 @@ svg.focus .el:not(.on), svg.focus .lnk:not(.on), svg.focus .lbl:not(.on) { opaci
     } else if (it.kind === 'group') {
       const els = M.elements.filter((e) => e.group === id).map((e) => e.id);
       focus(els, []);
-      detail.innerHTML = `<div class="kind">Группа</div><h2>${esc(o.title)}</h2><p class="sub">${esc(o.sub || '')}</p>`;
+      detail.innerHTML = `<div class="kind">${T.group}</div><h2>${esc(o.title)}</h2><p class="sub">${esc(o.sub || '')}</p>`;
     }
     setHash(adapterId || id);
     markList();
@@ -369,24 +378,24 @@ svg.focus .el:not(.on), svg.focus .lnk:not(.on), svg.focus .lbl:not(.on) { opaci
 
   // ------------------------------------------------------------ панели
   function introHtml() {
-    return `<div class="kind">Как пользоваться</div>
-      <p>Щёлкните элемент или связь на схеме — подсветятся соседи, здесь появится описание.</p>
-      <p>Слева: сценарии проходятся по шагам (← →), правила и данные подсвечивают места, где применяются.</p>
-      <p class="hint">Колесо мыши — масштаб, перетаскивание — сдвиг, Esc — сбросить выделение.</p>`;
+    return `<div class="kind">${T.howTo}</div>
+      <p>${T.intro1}</p>
+      <p>${T.intro2}</p>
+      <p class="hint">${T.intro3}</p>`;
   }
 
   function elementHtml(e, ls) {
     const grp = e.group ? get(e.group) : null;
     let h = `<div class="kind">${esc(M.types[e.type] || e.type)}</div><h2>${esc(e.title)}</h2>`;
     if (e.sub) h += `<div class="sub">${esc(e.sub)}</div>`;
-    if (grp) h += `<p class="hint">Где: ${chip(grp.id, grp.title)}</p>`;
+    if (grp) h += `<p class="hint">${T.where} ${chip(grp.id, grp.title)}</p>`;
     if (e.purpose) h += `<p>${fmt(e.purpose)}</p>`;
-    if (e.duties) h += `<h3>Обязанности</h3><ul>${e.duties.map((d) => `<li>${fmt(d)}</li>`).join('')}</ul>`;
-    if (e.functions) h += `<h3>Функции</h3><ul>${e.functions.map((f) => `<li>${fnLink(f)} · <code>${esc(f.call)}</code></li>`).join('')}</ul>`;
+    if (e.duties) h += `<h3>${T.duties}</h3><ul>${e.duties.map((d) => `<li>${fmt(d)}</li>`).join('')}</ul>`;
+    if (e.functions) h += `<h3>${T.functions}</h3><ul>${e.functions.map((f) => `<li>${fnLink(f)} · <code>${esc(f.call)}</code></li>`).join('')}</ul>`;
     if (e.notes) h += e.notes.map((n) => `<p class="hint">${fmt(n)}</p>`).join('');
-    if (e.stores) h += `<h3>Хранит</h3>${e.stores.map((s) => chip(s, titleOf(s))).join('')}`;
+    if (e.stores) h += `<h3>${T.stores}</h3>${e.stores.map((s) => chip(s, titleOf(s))).join('')}`;
     if (ls.length) {
-      h += '<h3>Связи</h3>';
+      h += `<h3>${T.links}</h3>`;
       ls.forEach((l) => {
         const out = l.from === e.id;
         const other = out ? l.to : l.from;
@@ -395,57 +404,57 @@ svg.focus .el:not(.on), svg.focus .lnk:not(.on), svg.focus .lbl:not(.on) { opaci
       });
     }
     const scs = scenariosOfElement(e.id);
-    if (scs.length) h += `<h3>Сценарии</h3>${scs.map((s) => chip(s.id, s.title)).join('')}`;
-    if (e.doc) h += `<a class="doc" href="${esc(docHref(e.doc))}">Подробное описание →</a>`;
+    if (scs.length) h += `<h3>${T.scenarios}</h3>${scs.map((s) => chip(s.id, s.title)).join('')}`;
+    if (e.doc) h += `<a class="doc" href="${esc(docHref(e.doc))}">${T.doc}</a>`;
     if (e.adapters?.length) {
-      h += '<h3>Подробное описание адаптеров</h3>';
+      h += `<h3>${T.adapters}</h3>`;
       h += e.adapters.map((a) => `<section class="adapter-detail" id="${esc(a.id)}">
         <h4>${esc(a.title)}</h4><div class="sub">${esc(a.sub)}</div>
         <p>${fmt(a.purpose)}</p>
         <ul>${a.duties.map((d) => `<li>${fmt(d)}</li>`).join('')}</ul>
-        <a class="doc" href="${esc(docHref(a.doc))}">Подробное описание →</a>
+        <a class="doc" href="${esc(docHref(a.doc))}">${T.doc}</a>
       </section>`).join('');
     }
     return h;
   }
 
   function linkHtml(l) {
-    let h = `<div class="kind">Связь · ${esc((M.linkKinds[l.kind] || '').split(':')[0])}</div>
+    let h = `<div class="kind">${T.link} · ${esc((M.linkKinds[l.kind] || '').split(':')[0])}</div>
       <h2>${chip(l.from, titleOf(l.from))} → ${chip(l.to, titleOf(l.to))}</h2>`;
     const meta = [];
-    if (l.protocol) meta.push(`<tr><td>Протокол</td><td>${esc(l.protocol)}</td></tr>`);
-    if (l.auth) meta.push(`<tr><td>Доступ</td><td>${esc(l.auth)}</td></tr>`);
+    if (l.protocol) meta.push(`<tr><td>${T.protocol}</td><td>${esc(l.protocol)}</td></tr>`);
+    if (l.auth) meta.push(`<tr><td>${T.access}</td><td>${esc(l.auth)}</td></tr>`);
     if (meta.length) h += `<table>${meta.join('')}</table>`;
-    if (l.ops) h += `<h3>Что передаётся</h3><ul>${l.ops.map((o) => `<li>${fmt(o.text)}${o.doc ? ` <a href="${esc(docHref(o.doc))}">контракт</a>` : ''}</li>`).join('')}</ul>`;
+    if (l.ops) h += `<h3>${T.ops}</h3><ul>${l.ops.map((o) => `<li>${fmt(o.text)}${o.doc ? ` <a href="${esc(docHref(o.doc))}">${T.contract}</a>` : ''}</li>`).join('')}</ul>`;
     const scs = scenariosOfLink(l.id);
-    if (scs.length) h += `<h3>Сценарии</h3>${scs.map((s) => chip(s.id, s.title)).join('')}`;
+    if (scs.length) h += `<h3>${T.scenarios}</h3>${scs.map((s) => chip(s.id, s.title)).join('')}`;
     return h;
   }
 
   function ruleHtml(r, use) {
-    let h = `<div class="kind">Правило · ${esc(r.id)}</div><h2>${esc(r.title)}</h2><p>${fmt(r.text)}</p>`;
+    let h = `<div class="kind">${T.rule} · ${esc(r.id)}</div><h2>${esc(r.title)}</h2><p>${fmt(r.text)}</p>`;
     const sets = M.settings.filter((s) => (s.rules || []).includes(r.id));
-    if (sets.length) h += `<h3>Настройки</h3>${sets.map((s) => chip(s.id)).join('')}`;
+    if (sets.length) h += `<h3>${T.settings}</h3>${sets.map((s) => chip(s.id)).join('')}`;
     if (use.length) {
-      h += '<h3>Где применяется</h3>';
-      use.forEach(({ sc, i }) => { h += `<span class="rel" data-go="${sc.id}" data-step="${i + 1}"><b>${esc(sc.title)}</b>, шаг ${i + 1}: ${esc(plain(sc.steps[i].text))}</span>`; });
+      h += `<h3>${T.applied}</h3>`;
+      use.forEach(({ sc, i }) => { h += `<span class="rel" data-go="${sc.id}" data-step="${i + 1}"><b>${esc(sc.title)}</b>, ${T.step} ${i + 1}: ${esc(plain(sc.steps[i].text))}</span>`; });
     }
     return h;
   }
 
   function entityHtml(en, holders) {
-    let h = `<div class="kind">Данные</div><h2>${esc(en.title)}</h2>`;
+    let h = `<div class="kind">${T.entity}</div><h2>${esc(en.title)}</h2>`;
     if (en.text) h += `<p>${fmt(en.text)}</p>`;
-    if (holders.length) h += `<p class="hint">Хранится: ${holders.map((x) => chip(x, titleOf(x))).join('')}</p>`;
-    if (en.fields) h += `<h3>Поля</h3><table>${en.fields.map(([n, d]) => `<tr><td>${esc(n)}</td><td>${fmt(d)}</td></tr>`).join('')}</table>`;
-    if (en.related) h += `<h3>Связана с</h3>${en.related.map((x) => chip(x, titleOf(x))).join('')}`;
+    if (holders.length) h += `<p class="hint">${T.storedIn} ${holders.map((x) => chip(x, titleOf(x))).join('')}</p>`;
+    if (en.fields) h += `<h3>${T.fields}</h3><table>${en.fields.map(([n, d]) => `<tr><td>${esc(n)}</td><td>${fmt(d)}</td></tr>`).join('')}</table>`;
+    if (en.related) h += `<h3>${T.related}</h3>${en.related.map((x) => chip(x, titleOf(x))).join('')}`;
     return h;
   }
 
   function settingHtml(s) {
-    let h = `<div class="kind">Настройка</div><h2><code>${esc(s.id)}</code></h2><p>${fmt(s.text)}</p>
-      <table><tr><td>По умолчанию</td><td>${esc(s.value)}</td></tr><tr><td>Где задаётся</td><td>${fmt(s.where)}</td></tr></table>`;
-    if (s.rules) h += `<h3>Правила</h3>${s.rules.map((r) => chip(r, `${r} ${titleOf(r)}`)).join('')}`;
+    let h = `<div class="kind">${T.setting}</div><h2><code>${esc(s.id)}</code></h2><p>${fmt(s.text)}</p>
+      <table><tr><td>${T.byDefault}</td><td>${esc(s.value)}</td></tr><tr><td>${T.whereSet}</td><td>${fmt(s.where)}</td></tr></table>`;
+    if (s.rules) h += `<h3>${T.rules}</h3>${s.rules.map((r) => chip(r, `${r} ${titleOf(r)}`)).join('')}`;
     return h;
   }
 
@@ -459,20 +468,20 @@ svg.focus .el:not(.on), svg.focus .lnk:not(.on), svg.focus .lbl:not(.on) { opaci
       const st = sc.steps[stepNo - 1];
       focus(stepElements(st), st.links || [], null, true);
     }
-    let h = `<div class="kind">Сценарий · ${esc(sc.id)}${stepNo ? ` — шаг ${stepNo} из ${sc.steps.length}` : ''}</div><h2>${esc(sc.title)}</h2>`;
+    let h = `<div class="kind">${T.scenario} · ${esc(sc.id)}${stepNo ? ` — ${T.stepOf(stepNo, sc.steps.length)}` : ''}</div><h2>${esc(sc.title)}</h2>`;
     if (stepNo === 0) {
-      h += `<p><b>Когда:</b> ${fmt(sc.trigger)}</p>`;
+      h += `<p><b>${T.when}</b> ${fmt(sc.trigger)}</p>`;
     } else {
       const st = sc.steps[stepNo - 1];
       h += `<p style="font-size:14px">${fmt(st.text)}</p>`;
-      if (st.fn && fns[st.fn]) h += `<p class="hint">Функция: ${fnLink(fns[st.fn].f)} · ${esc(fns[st.fn].owner.title)}</p>`;
+      if (st.fn && fns[st.fn]) h += `<p class="hint">${T.fn} ${fnLink(fns[st.fn].f)} · ${esc(fns[st.fn].owner.title)}</p>`;
       if (st.rules) h += `<div>${st.rules.map((r) => chip(r, `${r} ${titleOf(r)}`)).join('')}</div>`;
     }
-    h += `<div class="nav"><button id="prev" ${stepNo === 0 ? 'disabled' : ''}>← Назад</button>
-      <button id="next" ${stepNo === sc.steps.length ? 'disabled' : ''}>${stepNo === 0 ? 'Начать →' : 'Вперёд →'}</button>
-      <span class="keys">клавиши ← →</span></div>`;
+    h += `<div class="nav"><button id="prev" ${stepNo === 0 ? 'disabled' : ''}>${T.back}</button>
+      <button id="next" ${stepNo === sc.steps.length ? 'disabled' : ''}>${stepNo === 0 ? T.start : T.next}</button>
+      <span class="keys">${T.keys}</span></div>`;
     h += `<ol class="steps">${sc.steps.map((st, i) => `<li data-step="${i + 1}" class="${i + 1 === stepNo ? 'cur' : ''}">${fmt(st.text)}</li>`).join('')}</ol>`;
-    h += `<p><b>Результат:</b> ${fmt(sc.result)}</p>`;
+    h += `<p><b>${T.result}</b> ${fmt(sc.result)}</p>`;
     detail.innerHTML = h;
     $('#prev').onclick = () => openScenario(sc, stepNo - 1);
     $('#next').onclick = () => openScenario(sc, stepNo + 1);
@@ -491,11 +500,11 @@ svg.focus .el:not(.on), svg.focus .lnk:not(.on), svg.focus .lbl:not(.on) { opaci
 
   // ------------------------------------------------------------ списки
   const TABS = [
-    ['scenario', 'Сценарии', () => M.scenarios],
-    ['rule', 'Правила', () => M.rules],
-    ['entity', 'Данные', () => M.entities],
-    ['setting', 'Настройки', () => M.settings],
-    ['element', 'Элементы', () => M.elements],
+    ['scenario', T.tabScenarios, () => M.scenarios],
+    ['rule', T.tabRules, () => M.rules],
+    ['entity', T.tabData, () => M.entities],
+    ['setting', T.tabSettings, () => M.settings],
+    ['element', T.tabElements, () => M.elements],
   ];
   let tab = 'scenario';
   const tabsEl = $('#tabs'), listEl = $('#list'), q = $('#q');
@@ -534,7 +543,7 @@ svg.focus .el:not(.on), svg.focus .lnk:not(.on), svg.focus .lbl:not(.on) { opaci
       const label = k === 'link' ? `${titleOf(o.from)} → ${titleOf(o.to)}` : itemText(k, o);
       const showId = k === 'rule' || k === 'scenario';
       return `<button class="item" data-go="${esc(o.id)}">${showId ? `<span class="id">${esc(o.id)}</span>` : ''}<span>${esc(label)}</span>${s ? `<span class="k">${KIND[k]}</span>` : ''}</button>`;
-    }).join('') : '<div class="hint" style="padding:6px">Ничего не найдено</div>';
+    }).join('') : `<div class="hint" style="padding:6px">${T.nothing}</div>`;
     markList();
   }
   function markList() {
@@ -582,7 +591,7 @@ svg.focus .el:not(.on), svg.focus .lnk:not(.on), svg.focus .lbl:not(.on) { opaci
     if (!link) return;
     const map = new URLSearchParams({
       view: [vb.x, vb.y, vb.w, vb.h].join(','),
-      tab, q: q.value, listScroll: listEl.scrollTop, detailScroll: detail.scrollTop,
+      tab, q: q.value, listScroll: listEl.scrollTop, detailScroll: detail.scrollTop, lang: T.lang,
     });
     const doc = new URL(link.href);
     doc.searchParams.set('map', `?${map}${location.hash}`);
@@ -623,6 +632,63 @@ svg.focus .el:not(.on), svg.focus .lnk:not(.on), svg.focus .lbl:not(.on) { opaci
   else detail.innerHTML = introHtml();
   listEl.scrollTop = Number(map.get('listScroll')) || 0;
   detail.scrollTop = Number(map.get('detailScroll')) || 0;
+};
+</script>
+<script>
+// Язык карты: ?lang=ru|en в адресе, иначе выбранный кнопкой, иначе язык браузера.
+window.MAP_LANG = (function () {
+  const q = new URLSearchParams(location.search).get('lang');
+  if (q === 'ru' || q === 'en') return q;
+  try { const s = localStorage.getItem('slvs-lang'); if (s === 'ru' || s === 'en') return s; } catch (e) { /* нет доступа к хранилищу */ }
+  return /^ru\b/i.test(navigator.language || '') ? 'ru' : 'en';
+})();
+window.MAP_T = {
+  ru: {
+    lang: 'ru', other: 'en', otherLabel: 'EN', otherTitle: 'English version', map: 'Карта',
+    theme: 'Светлая или тёмная тема', search: 'Поиск: элемент, правило, поле, настройка…',
+    zin: 'Приблизить', zout: 'Отдалить', fitTitle: 'Показать всё', fit: 'Вписать',
+    element: 'Элемент', link: 'Связь', rule: 'Правило', scenario: 'Сценарий', entity: 'Данные', setting: 'Настройка',
+    group: 'Группа', howTo: 'Как пользоваться',
+    intro1: 'Щёлкните элемент или связь на схеме — подсветятся соседи, здесь появится описание.',
+    intro2: 'Слева: сценарии проходятся по шагам (← →), правила и данные подсвечивают места, где применяются.',
+    intro3: 'Колесо мыши — масштаб, перетаскивание — сдвиг, Esc — сбросить выделение.',
+    where: 'Где:', duties: 'Обязанности', functions: 'Функции', stores: 'Хранит', links: 'Связи', scenarios: 'Сценарии',
+    doc: 'Подробное описание →', adapters: 'Подробное описание адаптеров', protocol: 'Протокол', access: 'Доступ',
+    ops: 'Что передаётся', contract: 'контракт', settings: 'Настройки', applied: 'Где применяется', step: 'шаг',
+    storedIn: 'Хранится:', fields: 'Поля', related: 'Связана с', byDefault: 'По умолчанию', whereSet: 'Где задаётся',
+    rules: 'Правила', stepOf: (n, m) => `шаг ${n} из ${m}`, when: 'Когда:', fn: 'Функция:', back: '← Назад',
+    start: 'Начать →', next: 'Вперёд →', keys: 'клавиши ← →', result: 'Результат:',
+    tabScenarios: 'Сценарии', tabRules: 'Правила', tabData: 'Данные', tabSettings: 'Настройки', tabElements: 'Элементы',
+    nothing: 'Ничего не найдено',
+  },
+  en: {
+    lang: 'en', other: 'ru', otherLabel: 'RU', otherTitle: 'Русская версия', map: 'Map of',
+    theme: 'Light or dark theme', search: 'Search: element, rule, field, setting…',
+    zin: 'Zoom in', zout: 'Zoom out', fitTitle: 'Show everything', fit: 'Fit',
+    element: 'Element', link: 'Link', rule: 'Rule', scenario: 'Scenario', entity: 'Data', setting: 'Setting',
+    group: 'Group', howTo: 'How to use',
+    intro1: 'Click an element or a link on the diagram — its neighbours are highlighted and its description appears here.',
+    intro2: 'On the left: scenarios are walked step by step (← →), rules and data highlight where they apply.',
+    intro3: 'Mouse wheel — zoom, drag — pan, Esc — clear the selection.',
+    where: 'Where:', duties: 'Duties', functions: 'Functions', stores: 'Stores', links: 'Links', scenarios: 'Scenarios',
+    doc: 'Detailed description (in Russian) →', adapters: 'Adapter details', protocol: 'Protocol', access: 'Access',
+    ops: 'What is transferred', contract: 'contract (in Russian)', settings: 'Settings', applied: 'Where it applies',
+    step: 'step', storedIn: 'Stored in:', fields: 'Fields', related: 'Related to', byDefault: 'Default',
+    whereSet: 'Where set', rules: 'Rules', stepOf: (n, m) => `step ${n} of ${m}`, when: 'When:', fn: 'Function:',
+    back: '← Back', start: 'Start →', next: 'Next →', keys: 'keys ← →', result: 'Result:',
+    tabScenarios: 'Scenarios', tabRules: 'Rules', tabData: 'Data', tabSettings: 'Settings', tabElements: 'Elements',
+    nothing: 'Nothing found',
+  },
+}[window.MAP_LANG];
+document.documentElement.lang = window.MAP_LANG;
+</script>
+<script>
+// Модель на выбранном языке; карта строится, когда она загрузилась.
+(function () {
+  const s = document.createElement('script');
+  s.src = window.MAP_LANG === 'en' ? 'model.en.js' : 'model.js';
+  s.onload = () => window.startMap();
+  document.body.appendChild(s);
 })();
 </script>
 </body>
