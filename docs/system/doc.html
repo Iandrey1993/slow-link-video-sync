@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Документы Slow-Link Video Sync</title>
+<style>
+:root {
+  --bg: #ffffff; --panel: #f6f7f9; --text: #1f2328; --muted: #6b7280; --border: #e2e5ea;
+  --chip: #eef1f5; --link: #2563eb; --hl: #d99a00;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111418; --panel: #15181d; --text: #e5e7eb; --muted: #9aa3ae; --border: #262b33;
+    --chip: #222831; --link: #7aa7ff; --hl: #f5c400;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111418; --panel: #15181d; --text: #e5e7eb; --muted: #9aa3ae; --border: #262b33;
+  --chip: #222831; --link: #7aa7ff; --hl: #f5c400;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--text); font: 14px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; display: grid; grid-template-columns: 300px 1fr 240px; }
+a { color: var(--link); }
+code { font: 12.5px ui-monospace, SFMono-Regular, Consolas, monospace; background: var(--chip); padding: 1px 4px; border-radius: 4px; }
+
+nav, .toc { background: var(--panel); height: 100vh; overflow: auto; padding: 14px 14px 32px; font-size: 13px; }
+nav { border-right: 1px solid var(--border); }
+.toc { border-left: 1px solid var(--border); }
+.top { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+.top a { flex: 1; font-weight: 600; text-decoration: none; }
+.iconbtn { border: 1px solid var(--border); background: var(--bg); color: var(--text); border-radius: 6px; padding: 3px 8px; cursor: pointer; font: inherit; }
+.group { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; margin: 14px 0 4px; }
+nav a.doc { display: block; padding: 3px 8px; border-radius: 6px; color: var(--text); text-decoration: none; }
+nav a.doc.fn { padding-left: 22px; }
+nav a.doc:hover { background: var(--chip); }
+nav a.doc.on { background: var(--chip); box-shadow: inset 3px 0 0 var(--hl); }
+.toc .group { margin-top: 0; }
+.toc a { display: block; padding: 2px 0; color: var(--muted); text-decoration: none; }
+.toc a.h3 { padding-left: 12px; }
+.toc a:hover { color: var(--link); }
+
+main { height: 100vh; overflow: auto; }
+.path { color: var(--muted); font-size: 12px; padding: 12px 40px 0; }
+article { max-width: 920px; padding: 8px 40px 64px; }
+article h1 { font-size: 26px; margin: 8px 0 14px; }
+article h2 { font-size: 19px; margin: 30px 0 10px; padding-bottom: 5px; border-bottom: 1px solid var(--border); }
+article h3 { font-size: 15px; margin: 22px 0 8px; }
+article table { border-collapse: collapse; margin: 10px 0 14px; font-size: 13px; display: block; overflow-x: auto; }
+article th, article td { border: 1px solid var(--border); padding: 5px 9px; vertical-align: top; text-align: left; }
+article th { background: var(--panel); }
+article .tables-row > tbody > tr > td { border: 0; padding: 0 12px 0 0; }
+article .tables-row > tbody > tr > td:last-child { padding-right: 0; }
+article .tables-row table { display: table; margin: 0; }
+article .tables-row caption { padding-bottom: 4px; text-align: left; }
+article pre { background: var(--panel); border: 1px solid var(--border); padding: 12px 14px; border-radius: 6px; overflow: auto; }
+article pre code { background: none; padding: 0; }
+article li { margin: 3px 0; }
+article li > p { margin: 2px 0; }
+article blockquote { border-left: 3px solid var(--border); margin: 10px 0; padding: 2px 14px; color: var(--muted); }
+article img { max-width: 100%; }
+@media (max-width: 1000px) { body { grid-template-columns: 260px 1fr; } .toc { display: none; } }
+@media (max-width: 700px) { body { grid-template-columns: 1fr; } nav { height: auto; border-right: 0; border-bottom: 1px solid var(--border); } main { height: auto; } article, .path { padding-left: 16px; padding-right: 16px; } }
+</style>
+</head>
+<body>
+<nav>
+  <div class="top">
+    <a href="architecture.html" id="map-return">← Карта системы</a>
+    <button class="iconbtn" id="theme" title="Светлая или тёмная тема">◐</button>
+  </div>
+  <div id="docs"></div>
+</nav>
+<main>
+  <div class="path" id="path"></div>
+  <article id="content"></article>
+</main>
+<div class="toc" id="toc"></div>
+
+<script src="model.js"></script>
+<script>
+(function () {
+  // Страница документов: показывает .md из аналитики. Читает файл через fetch, поэтому открывать через веб-сервер.
+  const M = window.MODEL;
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const sysDir = new URL('.', location.href);
+  const params = new URLSearchParams(location.search);
+  const file = params.get('f') || 'README.md';            // путь относительно папки system
+  const fileUrl = new URL(file, sysDir);
+  const returnTo = params.get('map') || '';
+  const mapReturn = returnTo.startsWith('?') ? returnTo : '';
+  $('#map-return').href = 'architecture.html' + mapReturn;
+
+  // относительный путь от папки system до url
+  function relFromSys(url) {
+    const a = sysDir.pathname.split('/').filter(Boolean), b = url.pathname.split('/').filter(Boolean);
+    let i = 0; while (i < a.length && i < b.length - 1 && a[i] === b[i]) i++;
+    return decodeURIComponent('../'.repeat(a.length - i) + b.slice(i).join('/'));
+  }
+  function docHref(rel, hash) {
+    const query = new URLSearchParams({ f: rel });
+    if (mapReturn) query.set('map', mapReturn);
+    return `doc.html?${query}${hash ? '#' + hash : ''}`;
+  }
+
+  // ------------------------------------------------------------ список документов из модели
+  const groups = [{ title: 'Система', docs: [{ path: 'README.md', title: 'Описание системы' }] }];
+  const services = {};
+  M.elements.forEach((e) => {
+    const paths = [];
+    if (e.doc) paths.push({ path: e.doc.split('#')[0], title: e.title, readme: true });
+    (e.adapters || []).forEach((a) => paths.push({ path: a.doc.split('#')[0], title: a.title, readme: true }));
+    (e.functions || []).forEach((f) => paths.push({ path: f.doc.split('#')[0], title: f.title, fn: true }));
+    paths.forEach((d) => {
+      const m = /services\/([^/]+)\//.exec(d.path);
+      if (!m) return;
+      const svc = services[m[1]] = services[m[1]] || { title: m[1], docs: [] };
+      if (d.path.endsWith('/README.md')) d.title = 'Описание сервиса';
+      if (!svc.docs.some((x) => x.path === d.path)) svc.docs.push(d);
+    });
+  });
+  Object.values(services).sort((a, b) => a.title.localeCompare(b.title)).forEach((s) => {
+    s.docs.sort((a, b) => (a.fn ? 1 : 0) - (b.fn ? 1 : 0));
+    groups.push(s);
+  });
+  const current = relFromSys(fileUrl);
+  $('#docs').innerHTML = groups.map((g) => `<div class="group">${esc(g.title)}</div>` + g.docs.map((d) =>
+    `<a class="doc${d.fn ? ' fn' : ''}${d.path === current ? ' on' : ''}" href="${esc(docHref(d.path))}">${esc(d.title)}</a>`).join('')).join('');
+  $('#path').textContent = current.replace(/^\.\.\//, '');
+
+  // ------------------------------------------------------------ Markdown
+  const slugify = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').trim().replace(/\s/g, '-');
+  function inline(s) {
+    return s.split(/(`[^`]+`)/).map((p) => {
+      if (/^`[^`]+`$/.test(p)) return '<code>' + esc(p.slice(1, -1)) + '</code>';
+      return esc(p)
+        .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, '<img alt="$1" data-src="$2">')
+        .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '<a href="$2">$1</a>')
+        .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+    }).join('');
+  }
+  const listRe = /^( *)([-*]|\d+\.) +(.*)$/;
+  const isFence = (l) => /^\s*```/.test(l);
+  const isRow = (l) => /^\s*\|/.test(l);
+  const tablesRowStart = '<table class="tables-row" role="presentation">';
+  const tablesRowTags = /(<table class="tables-row" role="presentation">|<td valign="top">|<\/?(?:table|caption|thead|tbody|tr|th|td|code)>)/;
+  const indentOf = (l) => l.match(/^ */)[0].length;
+  function blocks(lines) {
+    const out = [];
+    let i = 0;
+    while (i < lines.length) {
+      const line = lines[i];
+      if (!line.trim()) { i++; continue; }
+      if (isFence(line)) {
+        const buf = []; i++;
+        while (i < lines.length && !isFence(lines[i])) buf.push(lines[i++]);
+        i++;
+        out.push('<pre><code>' + esc(buf.join('\n')) + '</code></pre>');
+        continue;
+      }
+      let m = /^(#{1,6})\s+(.*)$/.exec(line);
+      if (m) { const n = m[1].length; out.push(`<h${n} id="${esc(slugify(m[2]))}">${inline(m[2])}</h${n}>`); i++; continue; }
+      if (line === tablesRowStart) {
+        const end = lines.indexOf('</table>', i + 1);
+        if (end !== -1) {
+          const parts = lines.slice(i, end + 1).join('\n').split(tablesRowTags);
+          out.push(parts.map((part, index) => index % 2 === 0 ? esc(part) : part).join(''));
+          i = end + 1;
+          continue;
+        }
+      }
+      if (isRow(line) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) {
+        const row = (l) => l.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+        const head = row(line); i += 2;
+        const body = [];
+        while (i < lines.length && isRow(lines[i])) body.push(row(lines[i++]));
+        out.push('<table><thead><tr>' + head.map((c) => `<th>${inline(c)}</th>`).join('') + '</tr></thead><tbody>' +
+          body.map((r) => '<tr>' + r.map((c) => `<td>${inline(c)}</td>`).join('') + '</tr>').join('') + '</tbody></table>');
+        continue;
+      }
+      if (/^>/.test(line)) {
+        const buf = [];
+        while (i < lines.length && /^>/.test(lines[i])) buf.push(lines[i++].replace(/^>\s?/, ''));
+        out.push('<blockquote>' + blocks(buf) + '</blockquote>');
+        continue;
+      }
+      m = listRe.exec(line);
+      if (m) {
+        const indent = m[1].length, ordered = /\d/.test(m[2]);
+        const start = ordered ? parseInt(m[2], 10) : 1;
+        const items = [];
+        while (i < lines.length) {
+          if (!lines[i].trim()) {
+            let j = i; while (j < lines.length && !lines[j].trim()) j++;
+            const nx = listRe.exec(lines[j] || '');
+            if (nx && nx[1].length === indent && /\d/.test(nx[2]) === ordered) { i = j; } else break;
+          }
+          const mm = listRe.exec(lines[i]);
+          if (!mm || mm[1].length !== indent || /\d/.test(mm[2]) !== ordered) break;
+          const ci = mm[0].length - mm[3].length;
+          const body = [mm[3]]; i++;
+          while (i < lines.length) {
+            const l = lines[i];
+            if (!l.trim()) {
+              let j = i + 1; while (j < lines.length && !lines[j].trim()) j++;
+              if (j < lines.length && indentOf(lines[j]) >= ci) { body.push(''); i++; continue; }
+              break;
+            }
+            if (indentOf(l) >= ci) { body.push(l.slice(ci)); i++; continue; }
+            if (indentOf(l) > indent && !listRe.test(l)) { body.push(l.trim()); i++; continue; }
+            break;
+          }
+          items.push(body);
+        }
+        const tag = ordered ? 'ol' : 'ul';
+        out.push(`<${tag}${ordered && start !== 1 ? ` start="${start}"` : ''}>` +
+          items.map((b) => '<li>' + (b.length === 1 ? inline(b[0]) : blocks(b)) + '</li>').join('') + `</${tag}>`);
+        continue;
+      }
+      const buf = [lines[i++].trim()];
+      while (i < lines.length && lines[i].trim() && !isFence(lines[i]) && !/^#{1,6}\s/.test(lines[i]) &&
+        !listRe.test(lines[i]) && !isRow(lines[i]) && !/^>/.test(lines[i])) buf.push(lines[i++].trim());
+      out.push('<p>' + inline(buf.join(' ')) + '</p>');
+    }
+    return out.join('');
+  }
+
+  // ------------------------------------------------------------ загрузка документа
+  const content = $('#content');
+  fetch(fileUrl.href).then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.text(); }).then((text) => {
+    content.innerHTML = blocks(text.replace(/\r/g, '').split('\n'));
+    content.querySelectorAll('img[data-src]').forEach((img) => { img.src = new URL(img.dataset.src, fileUrl).href; });
+    // ссылки: на .md — через эту же страницу, на свой раздел — якорем, остальные как есть
+    content.querySelectorAll('a[href]').forEach((a) => {
+      const raw = a.getAttribute('href');
+      if (/^[a-z]+:/i.test(raw)) { a.target = '_blank'; return; }
+      const url = new URL(raw, fileUrl);
+      const hash = url.hash.slice(1);
+      if (url.pathname.endsWith('.md')) {
+        a.href = url.pathname === fileUrl.pathname && hash ? '#' + hash : docHref(relFromSys(url), hash);
+      } else {
+        a.href = url.href;
+      }
+    });
+    const h1 = content.querySelector('h1');
+    if (h1) document.title = h1.textContent;
+    $('#toc').innerHTML = '<div class="group">На странице</div>' + [...content.querySelectorAll('h2, h3')].map((h) =>
+      `<a class="${h.tagName.toLowerCase()}" href="#${esc(h.id)}">${esc(h.textContent)}</a>`).join('');
+    if (location.hash) {
+      const t = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+      if (t) t.scrollIntoView();
+    }
+  }).catch(() => {
+    content.innerHTML = `<h1>Не получилось прочитать файл</h1>
+      <p>Скорее всего, страница открыта прямо с диска (<code>file://</code>): так браузер не даёт ей читать соседние файлы.
+      Откройте карту через веб-сервер IDE: правой кнопкой по <code>architecture.html</code> → Open In → Browser.</p>
+      <p>Файл: <code>${esc(current)}</code></p>`;
+  });
+
+  // ------------------------------------------------------------ тема
+  const root = document.documentElement;
+  try { const t = localStorage.getItem('camrec-theme'); if (t) root.dataset.theme = t; } catch (e) { /* нет доступа к хранилищу */ }
+  $('#theme').onclick = () => {
+    const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+    root.dataset.theme = dark ? 'light' : 'dark';
+    try { localStorage.setItem('camrec-theme', root.dataset.theme); } catch (e) { /* нет доступа к хранилищу */ }
+  };
+})();
+</script>
+</body>
+</html>

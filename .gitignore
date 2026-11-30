@@ -1,0 +1,13 @@
+/.venv/
+/.local/
+__pycache__/
+*.pyc
+/server/recorder.env
+/server/data/
+/home/build/
+/home/dist/
+*.spec
+.pytest_cache/
+/test-run/
+/root.crt
+/.claude/settings.local.json

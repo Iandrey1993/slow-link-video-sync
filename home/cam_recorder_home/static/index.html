@@ -1,0 +1,865 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cam Recorder</title>
+<!-- Одна страница на два места: на домашнем ПК её отдаёт программа (запросы /api/...),
+     на сервере для телефона — Caddy (запросы прямо в recorder, /v1/...). Копия: server/web/index.html. -->
+<style>
+:root {
+  --bg: #f6f6f4; --card: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --hint: #9b9b95;
+  --line: #e4e3df; --line-strong: #cfcdc7; --accent: #2f6fdd; --row: #fafaf8;
+  --ok-bg: #e5f3e0; --ok: #2e6b14; --bad-bg: #fbe6e6; --bad: #a32d2d; --warn-bg: #fbf0d9; --warn: #855107;
+  --live: #d33c3c; --toggle-on: #3d9a3d;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161615; --card: #1f1f1e; --text: #ecebe7; --muted: #a3a29c; --hint: #75746f;
+    --line: #2f2f2d; --line-strong: #44443f; --accent: #6b9cf0; --row: #242423;
+    --ok-bg: #1f3418; --ok: #9fd87f; --bad-bg: #3d1b1b; --bad: #f09595; --warn-bg: #3b2c0d; --warn: #f2c066;
+    --live: #f07070; --toggle-on: #4bb04b;
+  }
+}
+* { box-sizing: border-box; }
+/* Раскрытие offline может добавить полосу прокрутки. */
+html { scrollbar-gutter: stable; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 "Segoe UI", system-ui, sans-serif; }
+main { max-width: 1100px; margin: 0 auto; padding: 16px; }
+.problems div { background: var(--bad-bg); color: var(--bad); border-radius: 8px; padding: 8px 12px; margin-bottom: 8px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+h1 { font-size: 18px; font-weight: 600; margin: 0; }
+h2 { font-size: 15px; font-weight: 600; margin: 0 0 8px; }
+.disk { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; position: relative; }
+.meter { width: 120px; height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--muted); }
+.meter.full i { background: var(--live); }
+button { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--line-strong);
+  border-radius: 8px; padding: 5px 12px; cursor: pointer; }
+button:hover { background: var(--bg); }
+button:disabled { opacity: .6; cursor: default; }
+.icon { border: none; padding: 4px 6px; color: var(--muted); font-size: 16px; line-height: 1; }
+.link { border: none; padding: 0; color: var(--accent); font-size: 13px; }
+input[type=text], input[type=number] { font: inherit; color: var(--text); background: var(--card);
+  border: 1px solid var(--line-strong); border-radius: 8px; padding: 6px 10px; min-width: 0; }
+.add { display: flex; gap: 8px; margin-bottom: 4px; }
+.add input { flex: 1; }
+.msg { font-size: 13px; min-height: 20px; color: var(--muted); }
+.msg.err { color: var(--bad); } .msg.ok { color: var(--ok); }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+/* Ширины по таблице 1034 px. Пять пикселей из «В сети» отданы имени. */
+col.name-column { width: 32.88%; }
+col.capture-column { width: 56px; }
+col.sync-column { width: 57px; }
+col.online-column { width: 12.19%; }
+col.cookies-column { width: 58px; }
+col.actions-column { width: 70px; }
+th { text-align: left; font-weight: 400; color: var(--muted); font-size: 12px; padding: 6px 8px; white-space: nowrap; }
+td { padding: 6px 8px; vertical-align: middle; }
+tr.streamer td { border-top: 1px solid var(--line-strong); padding-top: 12px; }
+tr.streamer td.name { font-weight: 600; font-size: 15px; }
+td.name, .name-line, .nickname { min-width: 0; }
+.name-line { display: flex; align-items: baseline; }
+.name-line > .grip, .name-line > .role, .name-line > .site { flex-shrink: 0; }
+.nickname { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+tr.streamer-divider td { padding: 20px 0; }
+tr.streamer-divider td div { border-top: 1px solid var(--line-strong); }
+tr.streamer-group > * { padding: 7px 8px; border-top: 1px solid var(--line); }
+tr.streamer-divider + tr.streamer-group > * { border-top: none; }
+tr.offline-disclosure-row td { padding: 14px 8px 6px; }
+.pill.offline-disclosure { display: inline-flex; align-items: center; gap: 8px; padding: 4px 8px;
+  border-color: #c9c9c3; border-radius: 6px; font-size: 12px; line-height: 16px; }
+button.offline-disclosure:hover { background: #d7d7d1; }
+.offline-chevron { width: 7px; height: 7px; border: solid currentColor; border-width: 0 1px 1px 0;
+  transform: translateY(-1px) rotate(45deg); }
+.offline-disclosure[aria-expanded=true] .offline-chevron { transform: translateY(2px) rotate(225deg); }
+tr.streamer td.menu-cell { padding-top: 6px; }
+.streamer-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.pin-button, .trash-button { display: inline-grid; place-items: center; }
+.pin-button[aria-pressed=true] { color: var(--accent); }
+.trash-button[aria-pressed=true] { color: var(--live); }
+.pin-button svg, .trash-button svg { width: 15px; height: 15px; }
+/* Кнопки удаления выбранных — в строке с названиями колонок, над корзинами. */
+th.remove-cell { position: relative; overflow: visible; }
+.remove-bar { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); display: flex; gap: 8px; z-index: 1;
+  background: var(--card); padding-left: 8px; }
+.remove-bar[hidden] { display: none; }
+.remove-bar button { padding: 2px 10px; font-size: 12px; white-space: nowrap; }
+.remove-bar .danger { color: #fff; background: var(--live); border-color: var(--live); }
+.remove-bar .danger:hover { filter: brightness(.92); }
+tr.channel td { background: var(--row); }
+tr.channel td.name { padding-left: 20px; }
+tr.addrow td { background: var(--row); padding: 2px 8px 8px 20px; }
+.role { font-size: 11px; color: var(--muted); border: 1px solid var(--line-strong); border-radius: 4px; padding: 0 5px; margin-right: 6px; }
+.role.main { color: var(--accent); border-color: var(--accent); }
+.site { color: var(--muted); margin-right: 6px; }
+/* Ручка: тянуть стримера выше или ниже (BR-32). touch-action — чтобы на телефоне палец тянул, а не листал. */
+.grip { border: none; cursor: grab; color: var(--hint); font-weight: 400; margin-right: 6px; padding: 0 2px; touch-action: none;
+  user-select: none; -webkit-user-select: none; }
+.grip:hover { color: var(--text); }
+body.dragging, body.dragging * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
+tr.drag td { opacity: .55; }
+.toggle { width: 34px; height: 18px; border-radius: 9px; background: var(--line-strong); border: none; padding: 0;
+  position: relative; cursor: pointer; }
+.toggle::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%;
+  background: #fff; transition: left .15s; }
+.toggle.on { background: var(--toggle-on); } .toggle.on::after { left: 18px; }
+.toggle[aria-pressed=mixed]::after { left: 10px; }
+.pill { font-size: 12px; padding: 2px 8px; border-radius: 6px; white-space: nowrap; }
+.pill.ok { background: var(--ok-bg); color: var(--ok); } .pill.bad { background: var(--bad-bg); color: var(--bad); }
+.pill.warn { background: var(--warn-bg); color: var(--warn); }
+.pill.offline { background: #e2e2dd; color: #000; }
+.capture-dot { color: var(--live); }
+.capture-dot.paused { color: var(--warn); }
+.hint { color: var(--hint); } .bad { color: var(--bad); }
+.volume { color: var(--muted); font-size: 13px; }
+.online { color: var(--toggle-on); font-size: 16px; }
+.menu { position: relative; display: inline-block; }
+.menu-list { position: absolute; right: 0; top: 100%; z-index: 5; background: var(--card); border: 1px solid var(--line-strong);
+  border-radius: 8px; padding: 4px; min-width: 190px; display: none; }
+.menu-list.open { display: block; }
+.menu-list button { display: block; width: 100%; text-align: left; border: none; padding: 6px 10px; }
+.menu-list button.danger { color: var(--bad); }
+.pop { position: absolute; right: 0; top: 130%; z-index: 5; background: var(--card); border: 1px solid var(--line-strong);
+  border-radius: 10px; padding: 12px; width: 300px; color: var(--text); display: none; }
+.pop.open { display: block; }
+.pop label { display: block; margin-bottom: 6px; }
+.pop .row { display: flex; gap: 8px; align-items: center; }
+.pop input { width: 90px; }
+.addform { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.addform input { flex: 1; min-width: 200px; }
+.folder { font-size: 12px; color: var(--muted); margin-top: 4px; word-break: break-all; }
+.empty { color: var(--muted); padding: 10px 0; }
+.pc-only.hidden { display: none !important; }
+@media (min-width: 641px) {
+  .stream-state .pill.bad, .cookies-state .pill { display: inline-block; max-width: 100%;
+    white-space: normal; overflow-wrap: anywhere; }
+}
+@media (max-width: 640px) {
+  /* Телефон: строка таблицы — строчка с переносом, имя и меню сверху, остальное под ними. */
+  main { padding: 8px; } .card { padding: 12px; }
+  .hide-sm, thead, colgroup { display: none; }
+  /* На телефоне названий колонок нет: строка видна, только пока кто-то выбран. */
+  thead.selecting { display: block; position: sticky; top: 0; z-index: 4; background: var(--card); }
+  thead.selecting th { display: none; }
+  thead.selecting th.remove-cell { display: block; padding: 6px 0; }
+  .remove-bar { position: static; transform: none; justify-content: flex-end; }
+  .remove-bar button { padding: 6px 14px; font-size: 14px; }
+  table, tbody { display: block; }
+  tr { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; }
+  tr.streamer { border-top: 1px solid var(--line-strong); padding-top: 8px; margin-top: 4px; }
+  tr.streamer-divider td { width: 100%; }
+  tr.streamer-group th { width: 100%; padding-left: 0; }
+  tr.streamer-group .group-capture { padding: 3px 0 6px; }
+  tr.streamer-group + tr.streamer { margin-top: 0; }
+  tr.offline-disclosure-row td { padding-left: 0; padding-right: 0; }
+  tr.streamer td.menu-cell { padding-top: 3px; }
+  tr.channel, tr.addrow { background: var(--row); padding: 2px 4px 2px 14px; }
+  td { display: block; padding: 3px 0; border: none !important; background: transparent !important; }
+  tr.channel td.name, tr.streamer td { padding-top: 3px; }
+  td:empty { display: none; }
+  td.name { flex: 1 1 calc(100% - 48px); order: 0; }
+  tr.streamer td.name { flex-basis: calc(100% - 74px); }
+  td.menu-cell { order: 1; margin-left: auto; }
+  td:not(.name):not(.menu-cell) { order: 2; }
+  td[data-label] { display: flex; align-items: center; gap: 6px; }
+  td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: 12px; }
+  tr.addrow td { padding: 0 0 6px; }
+}
+</style>
+</head>
+<body>
+<main>
+  <div class="problems" id="problems"></div>
+
+  <div class="card">
+    <header>
+      <h1>Cam Recorder</h1>
+      <div class="disk" id="disk">
+        <span class="pc-only" id="speed" hidden></span>
+        <span id="disk-text">Диск сервера: …</span>
+        <span class="meter" id="disk-meter"><i style="width:0"></i></span>
+        <button class="icon" id="gear" title="Порог свободного места" aria-label="Порог свободного места">⚙</button>
+        <button class="icon pc-only" id="folder-btn" title="Папка для записей" aria-label="Папка для записей">📁</button>
+        <div class="pop" id="gear-pop">
+          <label for="min-free">Остановить захват, если на диске осталось свободного места, ГБ</label>
+          <div class="row"><input type="number" id="min-free" min="1" step="1"><button id="min-free-save">Сохранить</button></div>
+          <div class="msg" id="min-free-msg"></div>
+          <div class="msg pc-only" id="home-build-version" hidden></div>
+        </div>
+      </div>
+    </header>
+
+    <form class="add" id="add-form">
+      <input type="text" id="add-url" placeholder="Ссылка на канал: https://www.twitch.tv/ник" autocomplete="off">
+      <button type="submit" id="add-btn">Добавить</button>
+    </form>
+    <div class="msg" id="add-msg"></div>
+
+    <table>
+        <colgroup>
+          <col class="name-column">
+          <col class="capture-column">
+          <col class="sync-column">
+          <col>
+          <col class="online-column">
+          <col class="cookies-column">
+          <col class="actions-column">
+        </colgroup>
+        <thead id="streamers-head"><tr><th>Стример и каналы</th><th>Захват</th><th>Синхр.</th><th>Стрим</th><th class="hide-sm">В сети</th><th class="hide-sm">Куки</th><th class="remove-cell"><div class="remove-bar" id="remove-bar" hidden>
+          <button type="button" id="remove-clear">Снять выбор</button><button type="button" id="remove-go" class="danger"></button></div></th></tr></thead>
+        <tbody id="streamers"><tr><td colspan="7" class="empty">Загрузка…</td></tr></tbody>
+    </table>
+  </div>
+
+  <div class="folder pc-only" id="folder"></div>
+</main>
+
+<input type="file" id="cookie-file" accept=".txt,text/plain" hidden>
+
+<script>
+const $ = id => document.getElementById(id);
+const GIB = 1024 ** 3, MIB = 1024 ** 2;
+const gb = b => (b / GIB).toFixed(2).replace('.', ',');          // размеры в ГБ до сотых
+const mbps = b => (b / MIB).toFixed(1).replace('.', ',');        // скорость в МБ/с до десятых
+// На домашнем ПК страницу отдаёт программа, и только этому ПК; на телефоне — сервер.
+const PC = ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
+document.querySelectorAll('.pc-only').forEach(el => el.classList.toggle('hidden', !PC));
+const RECONNECT_DELAY = 5000;     // браузер перестал переподключаться сам — через столько открываем соединение снова
+const SILENCE_LIMIT = 30000;      // столько нет ни одного события — соединение потеряно
+let disk = null, cookieChannel = null, list = [];
+let drag = null;
+let savingStreamers = false;
+let waiting = null;               // событие streamers, которое пришло, пока строку тянули или сохраняли
+let dirty = false;                // данные новее того, что нарисовано
+const selected = new Set();       // стримеры, выбранные корзиной
+const openAdd = new Set();        // у каких стримеров открыто поле «добавить сайт»
+const addMsgs = new Map();        // и что в нём написано: id стримера → {text, ok}
+const expandedOffline = new Set();
+
+const url = path => (PC ? '/api' : '/v1') + path;
+
+async function api(method, path, body, text) {
+  const opts = { method, headers: {} };
+  if (text !== undefined) { opts.body = text; opts.headers['Content-Type'] = 'text/plain'; }
+  else if (body !== undefined) { opts.body = JSON.stringify(body); opts.headers['Content-Type'] = 'application/json'; }
+  const r = await fetch(path, opts).catch(e => { setRequestFailed(true); throw e; });
+  const data = r.status === 204 ? null : await r.json().catch(() => null);
+  setRequestFailed(false);
+  if (!r.ok) throw Object.assign(new Error(data?.code || r.status), { code: data?.code, status: r.status });
+  return data;
+}
+
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+const when = iso => new Date(iso).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+// ---------------------------------------------------------------- события и проблемы (BR-33)
+let problems = [], connectionLost = false, requestFailed = false;
+
+function showProblems() {
+  const all = [...problems];
+  if (connectionLost) all.unshift(PC ? 'Программа на ПК не отвечает' : 'Сервер недоступен');
+  else if (requestFailed && !PC) all.unshift('Сервер недоступен');
+  $('problems').innerHTML = all.map(p => `<div>⚠ ${esc(p)}</div>`).join('');
+}
+function setLost(lost) { if (connectionLost !== lost) { connectionLost = lost; showProblems(); } }
+function setRequestFailed(failed) { if (requestFailed !== failed) { requestFailed = failed; showProblems(); } }
+
+let source = null, silence = null;
+function connect() {
+  source?.close();
+  const es = source = new EventSource(url('/events'));
+  const listen = () => {
+    clearTimeout(silence);
+    silence = setTimeout(() => { if (es === source) { setLost(true); connect(); } }, SILENCE_LIMIT);
+  };
+  const on = (name, show) => es.addEventListener(name, e => {
+    if (es !== source) return;
+    setLost(false);
+    setRequestFailed(false);
+    listen();
+    show(JSON.parse(e.data));
+  });
+  on('streamers', showStreamers);
+  on('disk', showDisk);
+  on('state', showState);
+  on('ping', () => {});
+  es.onopen = () => { if (es === source) { setLost(false); listen(); } };
+  es.onerror = () => {
+    if (es !== source) return;
+    setLost(true);
+    // Пока браузер переподключается сам, ему не мешаем.
+    if (es.readyState === EventSource.CLOSED) setTimeout(() => { if (es === source) connect(); }, RECONNECT_DELAY);
+  };
+  listen();
+}
+
+function showState(s) {
+  problems = s.problems;
+  showProblems();
+  const version = $('home-build-version');
+  version.hidden = !s.build_revision;
+  version.textContent = s.build_revision ? 'Версия Home ' + s.build_revision : '';
+  $('speed').hidden = !(s.speed > 0);
+  $('speed').textContent = `Скорость ${mbps(s.speed)} МБ/с`;
+  $('folder').textContent = s.download_dir ? `Папка для записей: ${s.download_dir}` : 'Папка для записей не выбрана';
+}
+
+// ---------------------------------------------------------------- диск сервера
+function showDisk(data) {
+  disk = data;
+  $('disk-text').textContent = `Диск сервера: всего ${gb(disk.total)} ГБ · занято ${gb(disk.used)} · свободно ${gb(disk.free)}`;
+  const meter = $('disk-meter');
+  meter.firstElementChild.style.width = `${Math.round(disk.used / disk.total * 100)}%`;
+  meter.classList.toggle('full', disk.free <= disk.min_free_gb * GIB);
+  meter.title = `Захват остановится, когда свободно останется ${disk.min_free_gb} ГБ`;
+}
+
+$('gear').onclick = () => {
+  const pop = $('gear-pop');
+  pop.classList.toggle('open');
+  if (disk) { $('min-free').value = disk.min_free_gb; $('min-free').max = Math.floor(disk.total / GIB); }
+  $('min-free-msg').textContent = '';
+};
+$('min-free-save').onclick = async () => {
+  const msg = $('min-free-msg');
+  const v = Number($('min-free').value);
+  const max = disk ? Math.floor(disk.total / GIB) : Infinity;
+  if (!Number.isInteger(v) || v < 1 || v > max) {
+    msg.className = 'msg err'; msg.textContent = `Введите целое число от 1 до ${max}`; return;
+  }
+  try {
+    showDisk(await api('PUT', url('/disk'), { min_free_gb: v }));
+    if (disk.free <= v * GIB) { msg.className = 'msg err'; msg.textContent = 'Сохранено. Свободно меньше порога — захват остановится сразу'; }
+    else { msg.className = 'msg ok'; msg.textContent = 'Сохранено'; setTimeout(() => $('gear-pop').classList.remove('open'), 800); }
+  } catch (e) { msg.className = 'msg err'; msg.textContent = e.code === 'MIN_FREE_OUT_OF_RANGE' ? 'Порог вне допустимого' : 'Сервер недоступен'; }
+};
+
+async function chooseFolder(confirmed) {
+  try {
+    const r = await api('POST', '/api/folder', { confirm: confirmed });
+    showMsg('', true);
+    $('folder').textContent = r.download_dir ? `Папка для записей: ${r.download_dir}` : 'Папка для записей не выбрана';
+  } catch (e) {
+    if (e.code === 'FOLDER_BUSY') showMsg('Папку нельзя сменить: не собраны записи. Выключите захват и дождитесь сборки', false);
+    else if (e.code === 'FOLDER_UNAVAILABLE') {
+      if (confirm('Прежняя папка недоступна. Несобранное в ней останется там. Сменить?')) await chooseFolder(true);
+    } else showMsg('Папку не удалось сменить', false);
+  }
+}
+$('folder-btn').onclick = () => chooseFolder(false);
+
+// ---------------------------------------------------------------- таблица стримеров
+const inNet = state => state === 'LIVE' || state === 'PRIVATE';
+const isStreamerOnline = st => st.channels.some(ch => inNet(ch.live_state) || ch.capture);
+const pinGroup = st => st.pinned ? 'pinned' : 'regular';
+const orderGroup = (st, online = isStreamerOnline(st)) => pinGroup(st) + (online ? '-online' : '-offline');
+
+function streamCell(ch) {
+  if (ch.live_state === 'LIVE') return '<span class="pill ok">public</span>';
+  if (ch.live_state === 'PRIVATE') return '<span class="pill warn">непубличный</span>';
+  if (ch.live_state === 'OFFLINE') return '<span class="pill offline">offline</span>';
+  if (ch.live_state === 'UNKNOWN') return '<span class="pill bad" title="адаптер сайта не ответил или не смог узнать состояние">внутренняя ошибка</span>';
+  return '<span class="hint">ещё не проверялся</span>';
+}
+function captureCell(ch) {
+  if (ch.capture?.status === 'PAUSED') return '<span class="capture-dot paused" role="img" aria-label="Запись на паузе" title="Запись на паузе">●</span>';
+  if (ch.capture?.status === 'RECORDING') return '<span class="capture-dot" role="img" aria-label="Идёт запись" title="Идёт запись">●</span>';
+  return '';
+}
+function onlineCell(isOnline, last) {
+  // Сейчас в сети — зелёная точка; иначе когда был в сети последний раз, по часам ПК; «—» — ещё не видели.
+  if (isOnline) return '<span class="online" title="в сети">●</span>';
+  return last ? `<span class="hint">${when(last)}</span>` : '<span class="hint">—</span>';
+}
+function authCell(ch) {
+  if (ch.auth_status === 'AUTHORIZED') return '<span class="pill ok">авторизован</span>';
+  if (ch.auth_status === 'EXPIRED') return '<span class="pill bad">авторизация протухла</span>';
+  return '';
+}
+function volumeCell(st) {
+  const server = `на сервере ${gb(st.pending_bytes)} ГБ`;
+  if (!PC) return server;
+  if (!st.sync_enabled) return `${server} · синхронизация выключена`;
+  const bytes = st.local?.bytes;
+  return `${server} · на ПК ${bytes == null ? '…' : `${gb(bytes)} ГБ`}`;
+}
+
+function pinIcon(pinned) {
+  const pin = pinned ? '<path d="M12 17v5m-5-5h10v-2l-2-3V5l1-1V3H8v1l1 1v7l-2 3z"/>'
+                     : '<path d="M2 2l20 20M12 17v5m-5-5h10m-10 0v-2l2-3V9m6 2V5l1-1V3h-5"/>';
+  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" ' +
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + pin + '</svg>';
+}
+
+const trashIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" ' +
+  'stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m-9 0l1 13h10l1-13M10 11v6m4-6v6"/></svg>';
+
+function captureToggle(key, streamers, label) {
+  const on = streamers.every(st => st.record_enabled);
+  const state = on ? 'true' : streamers.some(st => st.record_enabled) ? 'mixed' : 'false';
+  return `<button type="button" class="toggle${on ? ' on' : ''}" data-capture="${key}"
+    aria-pressed="${state}" aria-label="${esc(label)}"${savingStreamers ? ' disabled' : ''}></button>`;
+}
+
+function render() {
+  // Не перерисовывать, пока открыто меню или вы вводите ссылку в поле под стримером.
+  dirty = !!(drag || document.querySelector('.menu-list.open') || document.activeElement?.matches?.('#streamers input'));
+  showSelection();
+  if (dirty) return;
+  if (!list.length) { $('streamers').innerHTML = '<tr><td colspan="7" class="empty">Добавьте первого стримера ссылкой на канал выше</td></tr>'; return; }
+  const focusedOffline = document.activeElement?.dataset?.offlineToggle;
+  const focusedCapture = document.activeElement?.dataset?.capture;
+  const focusedTrash = document.activeElement?.dataset?.trash;
+  let html = '';
+  for (const [group, label] of [['pinned', 'Закреплённые'], ['regular', 'Незакреплённые']]) {
+    const streamers = list.filter(st => pinGroup(st) === group);
+    if (!streamers.length) continue;
+    if (html) html += '<tr class="streamer-divider" aria-hidden="true"><td colspan="7"><div></div></td></tr>';
+    html += `<tr class="streamer-group"><th scope="row">${label}</th>
+      <td class="group-capture" data-label="Захват">${captureToggle(group, streamers, `Захват для группы «${label}»`)}</td>
+      <td class="hide-sm" colspan="5"></td></tr>`;
+    const offline = [];
+    for (const st of streamers) {
+      if (isStreamerOnline(st)) html += streamerRows(st, true);
+      else offline.push(st);
+    }
+    if (!offline.length) continue;
+    const expanded = expandedOffline.has(group);
+    const verb = expanded ? 'Свернуть' : 'Показать';
+    html += `<tr class="offline-disclosure-row"><td>
+      <button type="button" class="pill offline offline-disclosure" data-offline-toggle="${group}" aria-expanded="${expanded}"
+        aria-label="${verb} офлайн в группе «${label}»">offline<span class="offline-chevron" aria-hidden="true"></span></button>
+      </td><td class="group-capture" data-label="Захват">${captureToggle(`${group}-offline`, offline, `Захват для офлайн-стримеров группы «${label}»`)}</td>
+      <td class="hide-sm" colspan="5"></td></tr>`;
+    if (expanded) html += offline.map(st => streamerRows(st, false)).join('');
+  }
+  $('streamers').innerHTML = html;
+  if (focusedOffline) offlineButton(focusedOffline)?.focus({ preventScroll: true });
+  if (focusedCapture) captureButton(focusedCapture)?.focus({ preventScroll: true });
+  if (focusedTrash) $('streamers').querySelector(`[data-trash="${focusedTrash}"]`)?.focus({ preventScroll: true });
+}
+
+// Данные пришли, пока было открыто меню или поле: нарисовать, когда закроются.
+const renderLater = () => setTimeout(() => { if (dirty) render(); });
+$('streamers').addEventListener('focusout', renderLater);
+
+function showSelection() {
+  $('remove-bar').hidden = !selected.size;
+  $('streamers-head').classList.toggle('selecting', selected.size > 0);
+  $('remove-go').textContent = 'Удалить: ' + selected.size;
+  $('remove-go').disabled = $('remove-clear').disabled = savingStreamers;
+}
+$('remove-clear').onclick = () => { selected.clear(); render(); };
+$('remove-go').onclick = async () => {
+  if (drag || savingStreamers || !selected.size) return;
+  const ids = [...selected];
+  closeMenus();
+  savingStreamers = true;
+  render();
+  try {
+    await api('POST', url('/streamers/remove'), { ids });
+    list = list.filter(st => !ids.includes(st.id));
+    ids.forEach(id => selected.delete(id));
+    showMsg(ids.length > 1 ? `Удалено стримеров: ${ids.length}` : 'Стример удалён', true);
+  } catch (e) {
+    showMsg(e.code === 'STREAMER_NOT_FOUND' ? 'Не удалено: одного из выбранных стримеров уже нет'
+                                            : 'Стримеры не удалены: сервер недоступен', false);
+  } finally {
+    savingStreamers = false;
+    applyWaiting();
+    render();
+  }
+};
+
+function streamerRows(st, online) {
+  const pinLabel = st.pinned ? 'Открепить стримера' : 'Закрепить стримера';
+  const canPin = typeof st.pinned === 'boolean';
+  const pinButton = canPin
+    ? `<button type="button" class="icon pin-button" data-pin aria-pressed="${st.pinned}" aria-label="${pinLabel}" title="${pinLabel}">${pinIcon(st.pinned)}</button>` : '';
+  let html = `<tr class="streamer" data-sid="${st.id}" data-order-group="${orderGroup(st, online)}">
+    <td class="name"><div class="name-line">
+      <button type="button" class="grip" data-grip title="Перетащить выше или ниже" aria-label="Переместить стримера стрелками вверх и вниз">⋮⋮</button><span class="nickname">${esc(st.name)}</span>
+    </div></td>
+    <td data-label="Захват">${captureToggle(st.id, [st], `Захват у ${st.name}`)}</td>
+    <td data-label="Синхр."><button class="toggle ${st.sync_enabled ? 'on' : ''}" data-field="sync_enabled" aria-label="Синхронизация"></button></td>
+    <td class="volume">${volumeCell(st)}</td>
+    <td class="hide-sm">${onlineCell(online, st.last_live_at)}</td>
+    <td class="hide-sm"></td>
+    <td class="menu-cell"><div class="streamer-actions">${pinButton}<button type="button" class="icon trash-button" data-trash="${st.id}"
+      aria-pressed="${selected.has(st.id)}" aria-label="Выбрать для удаления: ${esc(st.name)}" title="Выбрать для удаления">${trashIcon}</button></div></td></tr>`;
+  for (const ch of st.channels) {
+    const main = ch.role === 'main';
+    html += `<tr class="channel" data-sid="${st.id}" data-cid="${ch.id}">
+      <td class="name"><div class="name-line">
+        <span class="role ${main ? 'main' : ''}">${main ? 'main' : 'additional'}</span><span class="site">${esc(ch.site)}</span><span class="nickname">${esc(ch.title)}</span>
+      </div></td>
+      <td>${captureCell(ch)}</td>
+      <td></td>
+      <td class="stream-state">${streamCell(ch)}</td>
+      <td class="hide-sm">${onlineCell(inNet(ch.live_state), ch.last_live_at)}</td>
+      <td class="hide-sm cookies-state">${authCell(ch)}</td>
+      <td class="menu-cell"><div class="menu"><button class="icon" data-menu aria-label="Действия с каналом">⋯</button>
+        <div class="menu-list">
+          <button data-act="open">Открыть канал на сайте</button>
+          <button data-act="copy-link">Скопировать ссылку</button>
+          ${main ? '' : '<button data-act="main">Сделать главным</button>'}
+          <button data-act="cookies">Приложить куки…</button>
+          ${ch.auth_status === 'AUTHORIZED' ? '<button data-act="nocookies">Убрать куки</button>' : ''}
+          ${main ? '' : '<button data-act="delete-channel" class="danger">Удалить канал</button>'}
+        </div></div></td></tr>`;
+  }
+  html += `<tr class="addrow" data-sid="${st.id}"><td colspan="7">${openAdd.has(st.id)
+    ? `<form class="addform" data-sid="${st.id}"><input type="text" placeholder="Ссылка на канал стримера на другом сайте" autocomplete="off"><button type="submit">Добавить</button><button type="button" data-act="add-cancel">Отмена</button><span class="msg ${addMsgs.get(st.id)?.ok === false ? 'err' : ''}">${esc(addMsgs.get(st.id)?.text)}</span></form>`
+    : '<button class="link" data-act="add-open">＋ сайт</button>'}</td></tr>`;
+  return html;
+}
+
+function showStreamers(data) {
+  // Строку тянут или изменение сохраняется: список обновится сразу после.
+  if (drag || savingStreamers) { waiting = data; return; }
+  list = data;
+  const ids = new Set(list.map(st => st.id));
+  for (const id of selected) if (!ids.has(id)) selected.delete(id);      // удалили с другого устройства
+  render();
+}
+
+function applyWaiting() {
+  if (waiting === null || drag || savingStreamers) return;
+  const data = waiting;
+  waiting = null;
+  showStreamers(data);
+}
+
+// Ответ на кнопку показывается сразу, не дожидаясь события. Объём «на ПК» в ответе сервера не приходит.
+function showStreamer(updated) {
+  const known = list.some(st => st.id === updated.id);
+  list = known ? list.map(st => st.id === updated.id ? { ...updated, local: st.local } : st) : [...list, updated];
+  render();
+}
+
+const ERRORS = { CHANNEL_NOT_FOUND: 'Канал не найден', CHANNEL_EXISTS: 'Этот канал уже добавлен', URL_INVALID: 'Неверная ссылка',
+  ADAPTER_UNAVAILABLE: 'Адаптер сайта недоступен, попробуйте позже', SITE_NOT_SUPPORTED: 'Этот сайт не поддерживается' };
+
+function closeMenus() { document.querySelectorAll('.menu-list.open').forEach(m => m.classList.remove('open')); renderLater(); }
+
+async function copyChannelLink(link) {
+  try {
+    if (navigator.clipboard) {
+      await navigator.clipboard.writeText(link);
+      return true;
+    }
+  } catch {
+    // На странице с недоверенным сертификатом может понадобиться копирование из поля.
+  }
+
+  const field = document.createElement('textarea');
+  field.value = link;
+  field.readOnly = true;
+  field.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
+  document.body.appendChild(field);
+  try {
+    field.focus({preventScroll: true});
+    field.select();
+    return document.execCommand('copy');
+  } catch {
+    return false;
+  } finally {
+    field.remove();
+  }
+}
+
+$('streamers').onclick = async e => {
+  const capture = e.target.closest('[data-capture]');
+  if (capture) {
+    await setCapture(capture);
+    return;
+  }
+  const disclosure = e.target.closest('[data-offline-toggle]');
+  if (disclosure) {
+    if (drag || savingStreamers) return;
+    const group = disclosure.dataset.offlineToggle;
+    if (expandedOffline.has(group)) expandedOffline.delete(group);
+    else expandedOffline.add(group);
+    closeMenus();
+    render();
+    offlineButton(group)?.focus({ preventScroll: true });
+    return;
+  }
+  const row = e.target.closest('tr[data-sid]');
+  if (!row) return;
+  const sid = Number(row.dataset.sid), cid = row.dataset.cid;
+  const st = list.find(s => s.id === sid);
+  const ch = st?.channels.find(c => String(c.id) === cid);
+  if (e.target.closest('[data-pin]') && st) {
+    await setPinned(st);
+    return;
+  }
+  if (e.target.closest('[data-trash]') && st) {
+    if (drag || savingStreamers) return;
+    if (!selected.delete(sid)) selected.add(sid);
+    closeMenus();
+    render();
+    return;
+  }
+  const toggle = e.target.closest('.toggle[data-field]');
+  if (toggle) {
+    const on = !toggle.classList.contains('on');
+    toggle.classList.toggle('on', on);
+    try { showStreamer(await api('PATCH', url(`/streamers/${sid}`), { [toggle.dataset.field]: on })); }
+    catch (err) { toggle.classList.toggle('on', !on); showMsg('Переключатель не сохранён', false); }
+    return;
+  }
+  if (e.target.closest('[data-menu]')) {
+    const m = row.querySelector('.menu-list');
+    const open = !m.classList.contains('open');
+    closeMenus();
+    m.classList.toggle('open', open);
+    return;
+  }
+  const action = e.target.closest('[data-act]');
+  const act = action?.dataset.act;
+  if (!act) return;
+  if (act === 'copy-link' && ch?.url) {
+    if (await copyChannelLink(ch.url)) {
+      action.textContent = 'Ссылка скопирована';
+      setTimeout(() => {
+        action.closest('.menu-list').classList.remove('open');
+        action.textContent = 'Скопировать ссылку';
+        renderLater();
+      }, 1200);
+    } else {
+      closeMenus();
+      window.prompt('Скопируйте ссылку на канал', ch.url);
+    }
+    return;
+  }
+  closeMenus();
+  if (act === 'add-open') { openAdd.add(sid); addMsgs.delete(sid); render(); $('streamers').querySelector(`.addform[data-sid="${sid}"] input`)?.focus(); return; }
+  if (act === 'add-cancel') { openAdd.delete(sid); addMsgs.delete(sid); document.activeElement?.blur(); render(); return; }
+  if (act === 'open' && ch) { window.open(ch.url, '_blank', 'noopener'); return; }
+  const act1 = async (work, failed) => { try { await work(); } catch { showMsg(failed, false); } };
+  if (act === 'main') {
+    await act1(async () => showStreamer(await api('POST', url(`/channels/${cid}/main`))), 'Главный канал не сменён');
+    return;
+  }
+  if (act === 'cookies') { cookieChannel = cid; $('cookie-file').value = ''; $('cookie-file').click(); return; }
+  if (act === 'nocookies') {
+    await act1(async () => { await api('DELETE', url(`/channels/${cid}/cookies`)); showAuth(cid, null); }, 'Куки не убраны');
+    return;
+  }
+  const rest = 'Home докачает оставшиеся сегменты и соберёт видео, даже если синхронизация выключена. Потом Recorder удалит записи';
+  if (act === 'delete-channel' && ch && confirm(`Удалить канал ${ch.site} у стримера ${st.name}?\n\n${rest}`)) {
+    await act1(async () => {
+      await api('DELETE', url(`/channels/${cid}`));
+      list = list.map(x => x.id === sid ? { ...x, channels: x.channels.filter(c => String(c.id) !== cid) } : x);
+      render();
+    }, 'Канал не удалён');
+  }
+};
+
+function showAuth(cid, status) {
+  list = list.map(st => ({ ...st, channels: st.channels.map(c => String(c.id) === String(cid) ? { ...c, auth_status: status } : c) }));
+  render();
+}
+
+$('streamers').addEventListener('submit', async e => {
+  const form = e.target.closest('.addform');
+  if (!form) return;
+  e.preventDefault();
+  const sid = Number(form.dataset.sid);
+  const input = form.querySelector('input'), msg = form.querySelector('.msg'), btn = form.querySelector('[type=submit]');
+  const link = input.value.trim();
+  const say = (text, ok) => { addMsgs.set(sid, { text, ok }); msg.className = 'msg' + (ok === false ? ' err' : ''); msg.textContent = text; };
+  if (!/^https?:\/\//.test(link)) { say('Неверная ссылка', false); return; }
+  btn.disabled = true; say('Ищу канал…');
+  try {
+    const st = await api('POST', url(`/streamers/${sid}/channels`), { url: link });
+    const added = st.channels[st.channels.length - 1];
+    openAdd.delete(sid); addMsgs.delete(sid);
+    document.activeElement?.blur();
+    showMsg(`Канал найден: ${added.title}`, true);
+    showStreamer(st);
+  } catch (err) {
+    say(ERRORS[err.code] || 'Сервер недоступен', false);
+  } finally { btn.disabled = false; }
+});
+
+document.addEventListener('click', e => {
+  if (!e.target.closest('.menu')) closeMenus();
+  if (!e.target.closest('#disk')) $('gear-pop').classList.remove('open');
+});
+
+$('cookie-file').onchange = async () => {
+  const file = $('cookie-file').files[0];
+  if (!file || !cookieChannel) return;
+  const text = await file.text();
+  try {
+    const r = await api('PUT', url(`/channels/${cookieChannel}/cookies`), undefined, text);
+    showAuth(cookieChannel, r.auth_status);
+    showMsg(r.auth_status === 'EXPIRED' ? 'Куки уже протухли, выгрузите новые' : 'Куки приложены', r.auth_status !== 'EXPIRED');
+  } catch (e) { showMsg(e.code === 'COOKIES_INVALID' ? 'Это не файл cookies.txt' : 'Сервер недоступен', false); }
+};
+
+const captureButton = key => $('streamers').querySelector(`[data-capture="${key}"]`);
+
+async function setCapture(button) {
+  if (drag || savingStreamers) return;
+  const key = button.dataset.capture;
+  const row = button.closest('tr[data-sid]');
+  const targets = row
+    ? list.filter(st => st.id === Number(row.dataset.sid))
+    : list.filter(st => pinGroup(st) === key || orderGroup(st) === key);
+  if (!targets.length) return;
+  const enabled = !targets.every(st => st.record_enabled);
+  closeMenus();
+  savingStreamers = true;
+  render();
+  try {
+    await api('PATCH', url('/streamers/capture'), { ids: targets.map(st => st.id), record_enabled: enabled });
+    for (const st of targets) st.record_enabled = enabled;
+  } catch {
+    showMsg('Захват не удалось изменить', false);
+  } finally {
+    savingStreamers = false;
+    applyWaiting();
+    render();
+    captureButton(key)?.focus({ preventScroll: true });
+  }
+}
+
+// ---------------------------------------------------------------- порядок стримеров (BR-32)
+// Тянете за ручку — строки стримера вместе с каналами переезжают выше или ниже; отпустили — порядок уходит серверу.
+const offlineButton = group => $('streamers').querySelector(`[data-offline-toggle="${group}"]`);
+
+async function setPinned(streamer) {
+  if (drag || savingStreamers) return;
+  closeMenus();
+  savingStreamers = true;
+  try {
+    const updated = await api('PATCH', url(`/streamers/${streamer.id}`), { pinned: !streamer.pinned });
+    const remaining = list.filter(st => st.id !== streamer.id);
+    const boundary = remaining.filter(st => st.pinned).length;
+    remaining.splice(boundary, 0, { ...streamer, pinned: updated.pinned });
+    list = remaining;
+  } catch {
+    showMsg('Закрепление не сохранено', false);
+  } finally {
+    savingStreamers = false;
+    applyWaiting();
+    render();
+    const pin = blockRows(streamer.id)[0]?.querySelector('[data-pin]');
+    const current = list.find(st => st.id === streamer.id);
+    (pin ?? (current && offlineButton(pinGroup(current))))?.focus({ preventScroll: true });
+  }
+}
+
+const blockRows = sid => [...$('streamers').querySelectorAll(`tr[data-sid="${sid}"]`)];
+const orderGroupRows = group => [...$('streamers').querySelectorAll(`tr.streamer[data-order-group="${group}"]`)];
+const orderGroupIds = group => orderGroupRows(group).map(row => Number(row.dataset.sid));
+
+$('streamers').addEventListener('pointerdown', e => {
+  const grip = e.target.closest('[data-grip]');
+  if (!grip || e.button > 0 || drag || savingStreamers) return;
+  const row = grip.closest('tr.streamer');
+  const group = row.dataset.orderGroup;
+  const ids = orderGroupIds(group);
+  if (ids.length < 2) return;
+  e.preventDefault();
+  closeMenus();
+  const sid = Number(row.dataset.sid);
+  drag = { sid, group, pointer: e.pointerId, before: ids.join(',') };
+  grip.setPointerCapture(e.pointerId);
+  document.body.classList.add('dragging');
+  blockRows(sid).forEach(r => r.classList.add('drag'));
+});
+
+document.addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.pointer) return;
+  const tbody = $('streamers'), mine = blockRows(drag.sid);
+  const heads = orderGroupRows(drag.group);
+  const lastRows = blockRows(heads[heads.length - 1].dataset.sid);
+  let target = lastRows[lastRows.length - 1].nextElementSibling;
+  for (const head of heads) {
+    if (Number(head.dataset.sid) === drag.sid) continue;
+    const rows = blockRows(head.dataset.sid);
+    const top = rows[0].getBoundingClientRect().top, bottom = rows[rows.length - 1].getBoundingClientRect().bottom;
+    if (e.clientY < (top + bottom) / 2) { target = rows[0]; break; }
+  }
+  if (mine[mine.length - 1].nextElementSibling !== target) {
+    mine.forEach(row => tbody.insertBefore(row, target));
+  }
+});
+
+async function saveStreamerOrder(group, reordered, focusSid = null) {
+  // В запрос входят и свёрнутые стримеры. Меняем только позиции текущей подгруппы.
+  let index = 0;
+  const ids = list.map(st => orderGroup(st) === group ? reordered[index++] : st.id);
+  savingStreamers = true;
+  try {
+    const updated = await api('PUT', url('/streamers/order'), { ids });
+    const local = new Map(list.map(st => [st.id, st.local]));
+    list = updated.map(st => ({ ...st, local: local.get(st.id) }));
+  } catch (e) {
+    showMsg(e.code === 'ORDER_INVALID' ? 'Порядок не сохранён: список стримеров изменился, перетащите ещё раз'
+                                       : 'Порядок не сохранён: сервер недоступен', false);
+  } finally {
+    savingStreamers = false;
+    applyWaiting();
+    render();
+    if (focusSid !== null) blockRows(focusSid)[0]?.querySelector('[data-grip]')?.focus({ preventScroll: true });
+  }
+}
+
+function dropStreamer(event) {
+  if (!drag || event.pointerId !== drag.pointer) return;
+  const d = drag;
+  drag = null;
+  document.body.classList.remove('dragging');
+  blockRows(d.sid).forEach(r => r.classList.remove('drag'));
+  const ids = orderGroupIds(d.group);
+  if (event.type !== 'pointercancel' && ids.join(',') !== d.before) { saveStreamerOrder(d.group, ids); return; }
+  applyWaiting();
+  render();
+}
+document.addEventListener('pointerup', dropStreamer);
+document.addEventListener('pointercancel', dropStreamer);
+
+$('streamers').addEventListener('keydown', e => {
+  const grip = e.target.closest('[data-grip]');
+  if (!grip || drag || savingStreamers || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
+  e.preventDefault();
+  const row = grip.closest('tr.streamer');
+  const sid = Number(row.dataset.sid);
+  const group = row.dataset.orderGroup;
+  const ids = orderGroupIds(group);
+  const position = ids.indexOf(sid);
+  const adjacent = position + (e.key === 'ArrowUp' ? -1 : 1);
+  if (adjacent < 0 || adjacent >= ids.length) return;
+  [ids[position], ids[adjacent]] = [ids[adjacent], ids[position]];
+  saveStreamerOrder(group, ids, sid);
+});
+
+function showMsg(text, ok) { const m = $('add-msg'); m.className = 'msg ' + (ok ? 'ok' : 'err'); m.textContent = text; }
+
+$('add-form').onsubmit = async e => {
+  e.preventDefault();
+  const link = $('add-url').value.trim();
+  if (!/^https?:\/\//.test(link)) { showMsg('Неверная ссылка', false); return; }
+  $('add-btn').disabled = true;
+  const m = $('add-msg'); m.className = 'msg'; m.textContent = 'Ищу канал…';
+  try {
+    const st = await api('POST', url('/streamers'), { url: link });
+    showMsg(`Канал найден: ${st.channels[0].title}. Включите захват и синхронизацию`, true);
+    $('add-url').value = '';
+    showStreamer(st);
+  } catch (err) {
+    showMsg(ERRORS[err.code] || 'Сервер недоступен', false);
+  } finally { $('add-btn').disabled = false; }
+};
+
+connect();
+</script>
+</body>
+</html>

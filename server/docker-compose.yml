@@ -1,0 +1,44 @@
+services:
+  caddy:
+    image: caddy:2.10.2
+    restart: unless-stopped
+    ports:
+      - "443:443"
+    env_file: recorder.env
+    # Без токена и входа для телефона Caddy не запускается: при пустом API_TOKEN заголовок «Bearer »
+    # без токена прошёл бы проверку. $$ — потому что docker compose сам подставляет $-переменные.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        [ -n "$$API_TOKEN" ] || { echo 'в recorder.env не задан API_TOKEN, Caddy не запускается' >&2; exit 1; }
+        [ -n "$$WEB_USER" ] || { echo 'в recorder.env не задан WEB_USER, Caddy не запускается' >&2; exit 1; }
+        [ -n "$$WEB_PASSWORD_HASH" ] || { echo 'в recorder.env не задан WEB_PASSWORD_HASH, Caddy не запускается' >&2; exit 1; }
+        exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data/caddy:/data/caddy
+      - ./data/logs:/logs
+      - ./data/segments:/srv/v1/segments:ro
+      - ./web:/srv/web:ro
+    depends_on:
+      - ms-cam-recorder
+
+  ms-cam-recorder:
+    build: ./recorder
+    restart: unless-stopped
+    env_file: recorder.env
+    volumes:
+      - ./data:/data
+    depends_on:
+      - ms-adapter-ytdlp
+
+  # Адаптеры сайтов: один образ, адаптер выбирает переменная ADAPTER (ADR-05).
+  # Наружу не открыты, их вызывает только recorder. Обновить адаптер:
+  #   docker compose up -d --build ms-adapter-ytdlp — запись при этом не прерывается.
+  ms-adapter-ytdlp:
+    build: ./adapters
+    restart: unless-stopped
+    environment:
+      ADAPTER: ytdlp
+    volumes:
+      - ./data/logs:/data/logs

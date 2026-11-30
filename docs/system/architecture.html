@@ -1,0 +1,629 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Карта Slow-Link Video Sync</title>
+<style>
+:root {
+  --bg: #f3f4f6; --panel: #ffffff; --canvas: #f9fafb; --text: #1f2328; --muted: #6b7280;
+  --border: #e2e5ea; --group: #aab2bf; --group-text: #4b5563; --card: #ffffff; --card-border: #d3d8df;
+  --hl: #d99a00; --chip: #eef1f5; --chip-text: #374151; --link: #2563eb; --label-bg: #f9fafb;
+  --t-actor: #64748b; --t-app: #6366f1; --t-proxy: #16a34a; --t-service: #2563eb; --t-store: #7c3aed; --t-external: #ea580c;
+  --e-req: #6d6ad6; --e-sync: #0f9d76; --e-ingest: #e07b00; --e-store: #94a3b8;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1013; --panel: #15181d; --canvas: #111418; --text: #e5e7eb; --muted: #9aa3ae;
+    --border: #262b33; --group: #4b5563; --group-text: #a7b0bc; --card: #1a1f26; --card-border: #323a45;
+    --hl: #f5c400; --chip: #222831; --chip-text: #d1d5db; --link: #7aa7ff; --label-bg: #111418;
+    --t-actor: #94a3b8; --t-app: #818cf8; --t-proxy: #34d399; --t-service: #60a5fa; --t-store: #a78bfa; --t-external: #fb923c;
+    --e-req: #8f8cf0; --e-sync: #34d399; --e-ingest: #f59e0b; --e-store: #6b7785;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1013; --panel: #15181d; --canvas: #111418; --text: #e5e7eb; --muted: #9aa3ae;
+  --border: #262b33; --group: #4b5563; --group-text: #a7b0bc; --card: #1a1f26; --card-border: #323a45;
+  --hl: #f5c400; --chip: #222831; --chip-text: #d1d5db; --link: #7aa7ff; --label-bg: #111418;
+  --t-actor: #94a3b8; --t-app: #818cf8; --t-proxy: #34d399; --t-service: #60a5fa; --t-store: #a78bfa; --t-external: #fb923c;
+  --e-req: #8f8cf0; --e-sync: #34d399; --e-ingest: #f59e0b; --e-store: #6b7785;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--text); font: 13px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; display: grid; grid-template-columns: 300px 1fr 380px; }
+code { font: 12px ui-monospace, SFMono-Regular, Consolas, monospace; background: var(--chip); padding: 1px 4px; border-radius: 4px; }
+a { color: var(--link); }
+
+/* ---- левая панель */
+aside { background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; height: 100vh; }
+.head { display: flex; align-items: center; gap: 8px; padding: 12px 14px 8px; }
+.head h1 { font-size: 15px; margin: 0; flex: 1; }
+.head h1 span { color: var(--muted); font-weight: 400; }
+.iconbtn { border: 1px solid var(--border); background: var(--panel); color: var(--text); border-radius: 6px; padding: 3px 8px; cursor: pointer; font: inherit; }
+.search { padding: 0 14px 8px; }
+.search input { width: 100%; padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--canvas); color: var(--text); font: inherit; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 14px 8px; }
+.tabs button { border: 1px solid var(--border); background: var(--panel); color: var(--text); border-radius: 6px; padding: 4px 9px; cursor: pointer; font: inherit; font-size: 12px; }
+.tabs button.on { background: var(--text); color: var(--panel); border-color: var(--text); }
+.list { overflow: auto; flex: 1; padding: 0 10px 12px; }
+.inspector { background: var(--panel); border-left: 1px solid var(--border); height: 100vh; display: flex; flex-direction: column; min-height: 0; }
+.item { display: flex; gap: 8px; width: 100%; text-align: left; border: 0; background: none; color: var(--text); padding: 5px 6px; border-radius: 6px; cursor: pointer; font: inherit; }
+.item:hover { background: var(--chip); }
+.item.on { background: var(--chip); box-shadow: inset 3px 0 0 var(--hl); }
+.item .id { color: var(--muted); font-size: 11px; min-width: 46px; padding-top: 1px; }
+.item .k { color: var(--muted); font-size: 11px; margin-left: auto; padding-left: 6px; white-space: nowrap; }
+.detail { overflow: auto; padding: 12px 16px 24px; flex: 1; }
+.detail .kind { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+.detail h2 { font-size: 16px; margin: 2px 0 2px; }
+.detail h3 { font-size: 12px; margin: 14px 0 4px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.adapter-detail { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 8px; }
+.adapter-detail h4 { font-size: 14px; margin: 0 0 2px; }
+.adapter-detail .doc { margin-top: 4px; }
+.detail p { margin: 6px 0; }
+.detail ul { margin: 4px 0; padding-left: 18px; }
+.detail li { margin: 2px 0; }
+.detail .sub { color: var(--muted); white-space: pre-line; }
+.detail .hint { color: var(--muted); }
+.detail table { border-collapse: collapse; width: 100%; font-size: 12px; }
+.detail td { border-top: 1px solid var(--border); padding: 4px 6px 4px 0; vertical-align: top; }
+.detail td:first-child { white-space: nowrap; font-weight: 600; }
+.chip { display: inline-block; background: var(--chip); color: var(--chip-text); border-radius: 10px; padding: 1px 8px; margin: 2px 4px 2px 0; font-size: 12px; cursor: pointer; text-decoration: none; border: 1px solid transparent; }
+.chip:hover { border-color: var(--hl); }
+.rel { display: block; padding: 3px 0; cursor: pointer; }
+.rel:hover { color: var(--link); }
+.rel b { font-weight: 600; }
+.nav { display: flex; align-items: center; gap: 8px; margin: 10px 0; }
+.nav button { border: 1px solid var(--border); background: var(--panel); color: var(--text); border-radius: 6px; padding: 5px 12px; cursor: pointer; font: inherit; }
+.nav button:disabled { opacity: .4; cursor: default; }
+.nav .keys { color: var(--muted); font-size: 11px; }
+.steps { padding-left: 20px; }
+.steps li { cursor: pointer; padding: 2px 0; }
+.steps li:hover { color: var(--link); }
+.steps li.cur { font-weight: 600; }
+.doc { display: inline-block; margin-top: 10px; }
+
+/* ---- холст */
+main { position: relative; min-width: 0; height: 100vh; background: var(--canvas); }
+svg#map { width: 100%; height: 100%; display: block; cursor: grab; user-select: none; }
+svg#map.drag { cursor: grabbing; }
+.grp rect { fill: none; stroke: var(--group); stroke-dasharray: 5 4; }
+.grp .t { fill: var(--group-text); font-weight: 600; font-size: 12px; }
+.grp .s { fill: var(--muted); font-size: 11px; }
+.el { cursor: pointer; transition: opacity .15s; }
+.el .card { fill: var(--card); stroke: var(--card-border); }
+.el:hover .card { stroke: var(--text); }
+.el .t { fill: var(--text); font-weight: 600; font-size: 13px; }
+.el .s { fill: var(--muted); font-size: 11px; }
+.el.t-actor .bar { fill: var(--t-actor); } .el.t-app .bar { fill: var(--t-app); } .el.t-proxy .bar { fill: var(--t-proxy); }
+.el.t-service .bar { fill: var(--t-service); } .el.t-store .bar { fill: var(--t-store); } .el.t-external .bar { fill: var(--t-external); }
+.el.sel .card { stroke: var(--hl); stroke-width: 2.5; }
+.lnk { cursor: pointer; transition: opacity .15s; }
+.lnk .vis { fill: none; stroke-width: 1.6; }
+.lnk .hit { fill: none; stroke: transparent; stroke-width: 14; }
+.lnk.k-req .vis { stroke: var(--e-req); stroke-dasharray: 5 4; }
+.lnk.k-sync .vis { stroke: var(--e-sync); stroke-width: 2.2; }
+.lnk.k-ingest .vis { stroke: var(--e-ingest); stroke-width: 2.2; }
+.lnk.k-store .vis { stroke: var(--e-store); }
+.lnk:hover .vis { stroke-width: 3; }
+.lnk.on .vis { stroke-width: 2.8; }
+.lnk.anim .vis { stroke-dasharray: 7 5; animation: flow .7s linear infinite; }
+@keyframes flow { to { stroke-dashoffset: -12; } }
+.lbl { pointer-events: none; transition: opacity .15s; }
+.lbl rect { fill: var(--label-bg); }
+.lbl text { fill: var(--muted); font-size: 11px; }
+.lbl.on text { fill: var(--text); }
+svg.focus .el:not(.on), svg.focus .lnk:not(.on), svg.focus .lbl:not(.on) { opacity: .13; }
+.m-req { fill: var(--e-req); } .m-sync { fill: var(--e-sync); } .m-ingest { fill: var(--e-ingest); } .m-store { fill: var(--e-store); }
+.tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 4px; }
+.legend { position: absolute; left: 10px; bottom: 10px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 11px; color: var(--muted); max-width: 520px; }
+.legend .row { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.legend .row + .row { margin-top: 5px; }
+.legend i { display: inline-block; width: 22px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 5px; }
+.legend b { display: inline-block; width: 4px; height: 11px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+@media (max-width: 800px) {
+  body { grid-template-columns: 1fr; grid-template-rows: auto 60vh auto; }
+  aside, .inspector { height: auto; max-height: 50vh; border: 0; border-bottom: 1px solid var(--border); }
+  main { height: 60vh; }
+  .legend { display: none; }
+}
+</style>
+</head>
+<body>
+<aside>
+  <div class="head">
+    <h1 id="title"></h1>
+    <button class="iconbtn" id="theme" title="Светлая или тёмная тема">◐</button>
+  </div>
+  <div class="search"><input id="q" type="search" placeholder="Поиск: элемент, правило, поле, настройка…"></div>
+  <div class="tabs" id="tabs"></div>
+  <div class="list" id="list"></div>
+</aside>
+<main>
+  <svg id="map" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet">
+    <defs id="defs"></defs>
+    <g id="root"><g id="lg"></g><g id="ll"></g><g id="le"></g><g id="lt"></g></g>
+  </svg>
+  <div class="tools">
+    <button class="iconbtn" id="zin" title="Приблизить">+</button>
+    <button class="iconbtn" id="zout" title="Отдалить">−</button>
+    <button class="iconbtn" id="fit" title="Показать всё">Вписать</button>
+  </div>
+  <div class="legend" id="legend"></div>
+</main>
+<aside class="inspector">
+  <div class="detail" id="detail"></div>
+</aside>
+
+<script src="model.js"></script>
+<script>
+(function () {
+  const M = window.MODEL;
+  const NS = 'http://www.w3.org/2000/svg';
+  const $ = (s) => document.querySelector(s);
+  const svg = $('#map');
+
+  // ------------------------------------------------------------ индекс
+  const idx = new Map();
+  const reg = (kind, arr) => (arr || []).forEach((o) => idx.set(o.id, { kind, obj: o }));
+  reg('group', M.groups); reg('element', M.elements); reg('link', M.links); reg('rule', M.rules);
+  reg('scenario', M.scenarios); reg('entity', M.entities); reg('setting', M.settings);
+  const get = (id) => (idx.get(id) || {}).obj;
+  const adapterOwners = new Map(M.elements.flatMap((e) => (e.adapters || []).map((a) => [a.id, e.id])));
+  // функции сервисов: id → { функция, элемент-владелец }
+  const fns = {};
+  M.elements.forEach((e) => (e.functions || []).forEach((f) => { fns[f.id] = { f, owner: e }; }));
+  // документы .md открываются отдельной страницей doc.html
+  const docHref = (p) => { const [file, hash] = p.split('#'); return `doc.html?f=${encodeURIComponent(file)}${hash ? '#' + encodeURIComponent(hash) : ''}`; };
+  const fnLink = (f) => `<a href="${esc(docHref(f.doc))}">${esc(f.title)}</a>`;
+  const titleOf = (id) => { const o = get(id); return o ? (o.title || o.id) : id; };
+  const linksOf = (id) => M.links.filter((l) => l.from === id || l.to === id);
+
+  // где применяется правило: шаги сценариев
+  const ruleUse = {};
+  M.scenarios.forEach((sc) => sc.steps.forEach((st, i) => (st.rules || []).forEach((r) => {
+    (ruleUse[r] = ruleUse[r] || []).push({ sc, i });
+  })));
+  const scenariosOfElement = (id) => M.scenarios.filter((sc) => sc.steps.some((st) => stepElements(st).includes(id)));
+  const scenariosOfLink = (id) => M.scenarios.filter((sc) => sc.steps.some((st) => (st.links || []).includes(id)));
+  function stepElements(st) {
+    const s = new Set(st.elements || []);
+    (st.links || []).forEach((lid) => { const l = get(lid); if (l) { s.add(l.from); s.add(l.to); } });
+    return [...s];
+  }
+
+  // ------------------------------------------------------------ форматирование
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const fmt = (s) => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
+  const plain = (s) => String(s || '').replace(/`/g, '');
+  const chip = (id, text) => `<a class="chip" data-go="${esc(id)}">${esc(text || id)}</a>`;
+  const KIND = { element: 'Элемент', link: 'Связь', rule: 'Правило', scenario: 'Сценарий', entity: 'Данные', setting: 'Настройка' };
+
+  // ------------------------------------------------------------ отрисовка
+  function node(tag, attrs, parent) {
+    const n = document.createElementNS(NS, tag);
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+  function textLines(parent, x, y, lines, cls, lh) {
+    lines.forEach((ln, i) => { const t = node('text', { x, y: y + i * lh, class: cls }, parent); t.textContent = ln; });
+  }
+  function roundedPath(pts, r) {
+    let d = `M ${pts[0][0]} ${pts[0][1]}`;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const [ax, ay] = pts[i - 1], [bx, by] = pts[i], [cx, cy] = pts[i + 1];
+      const l1 = Math.hypot(ax - bx, ay - by), l2 = Math.hypot(cx - bx, cy - by);
+      const rr = Math.min(r, l1 / 2, l2 / 2);
+      const p1 = [bx + (ax - bx) / l1 * rr, by + (ay - by) / l1 * rr];
+      const p2 = [bx + (cx - bx) / l2 * rr, by + (cy - by) / l2 * rr];
+      d += ` L ${p1[0]} ${p1[1]} Q ${bx} ${by} ${p2[0]} ${p2[1]}`;
+    }
+    const last = pts[pts.length - 1];
+    return d + ` L ${last[0]} ${last[1]}`;
+  }
+  function labelPoint(l) {
+    if (l.labelAt) return l.labelAt;
+    let best = null, bl = -1;
+    for (let i = 0; i < l.points.length - 1; i++) {
+      const [ax, ay] = l.points[i], [bx, by] = l.points[i + 1];
+      const len = Math.hypot(bx - ax, by - ay);
+      if (len > bl) { bl = len; best = [(ax + bx) / 2, (ay + by) / 2]; }
+    }
+    return best;
+  }
+
+  const defs = $('#defs');
+  Object.keys(M.linkKinds).forEach((k) => {
+    const m = node('marker', { id: `arr-${k}`, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, defs);
+    node('path', { d: 'M0,0 L10,5 L0,10 z', class: `m-${k}` }, m);
+  });
+
+  const LG = $('#lg'), LL = $('#ll'), LE = $('#le'), LT = $('#lt');
+  const nodes = {}, links = {}, labels = {};
+
+  M.groups.forEach((g) => {
+    const gg = node('g', { class: 'grp', 'data-id': g.id }, LG);
+    node('rect', { x: g.x, y: g.y, width: g.w, height: g.h, rx: 10 }, gg);
+    const t = node('text', { x: g.x + 12, y: g.y + 18, class: 't' }, gg); t.textContent = g.title;
+    if (g.sub) { const s = node('text', { x: g.x + 12, y: g.y + 33, class: 's' }, gg); s.textContent = g.sub; }
+  });
+
+  M.links.forEach((l) => {
+    const g = node('g', { class: `lnk k-${l.kind}`, 'data-id': l.id }, LL);
+    const d = roundedPath(l.points, 10);
+    node('path', { d, class: 'hit' }, g);
+    node('path', { d, class: 'vis', 'marker-end': `url(#arr-${l.kind})` }, g);
+    const tt = node('title', {}, g); tt.textContent = `${titleOf(l.from)} → ${titleOf(l.to)}`;
+    links[l.id] = g;
+    g.addEventListener('click', (e) => { e.stopPropagation(); if (!dragged) select(l.id); });
+  });
+
+  M.elements.forEach((e) => {
+    const g = node('g', { class: `el t-${e.type}`, 'data-id': e.id, transform: `translate(${e.x},${e.y})` }, LE);
+    node('rect', { class: 'card', width: e.w, height: e.h, rx: 8 }, g);
+    node('rect', { class: 'bar', x: 0, y: 0, width: 5, height: e.h, rx: 2 }, g);
+    const subs = e.sub ? e.sub.split('\n') : [];
+    const total = 15 + subs.length * 14;
+    const y0 = (e.h - total) / 2 + 12;
+    textLines(g, 16, y0, [e.title], 't', 0);
+    textLines(g, 16, y0 + 18, subs, 's', 14);
+    nodes[e.id] = g;
+    g.addEventListener('click', (ev) => { ev.stopPropagation(); if (!dragged) select(e.id); });
+  });
+
+  M.links.forEach((l) => {
+    if (!l.label) return;
+    const [cx, cy] = labelPoint(l);
+    const g = node('g', { class: 'lbl', 'data-id': l.id }, LT);
+    const rect = node('rect', { rx: 3 }, g);
+    const lines = l.label.split('\n');
+    const lh = 13, y0 = cy - (lines.length - 1) * lh / 2 + 4;
+    lines.forEach((ln, i) => { const t = node('text', { x: cx, y: y0 + i * lh, 'text-anchor': 'middle' }, g); t.textContent = ln; });
+    const b = g.getBBox();
+    rect.setAttribute('x', b.x - 4); rect.setAttribute('y', b.y - 2);
+    rect.setAttribute('width', b.width + 8); rect.setAttribute('height', b.height + 4);
+    labels[l.id] = g;
+  });
+
+  // легенда
+  $('#legend').innerHTML =
+    '<div class="row">' + Object.entries(M.linkKinds).map(([k, t]) =>
+      `<span><i style="border-top-color:var(--e-${k});${k === 'req' ? 'border-top-style:dashed' : ''}"></i>${esc(t)}</span>`).join('') + '</div>' +
+    '<div class="row">' + Object.entries(M.types).map(([k, t]) =>
+      `<span><b style="background:var(--t-${k})"></b>${esc(t)}</span>`).join('') + '</div>' +
+    (M.meta.note ? `<div class="row">${esc(M.meta.note)}</div>` : '');
+  $('#title').innerHTML = `${esc(M.meta.title)} <span>· ${esc(M.meta.subtitle)}</span>`;
+
+  // ------------------------------------------------------------ подсветка
+  function clearFocus() {
+    svg.classList.remove('focus');
+    svg.querySelectorAll('.on, .sel, .anim').forEach((n) => n.classList.remove('on', 'sel', 'anim'));
+  }
+  function focus(elIds, linkIds, selId, anim) {
+    clearFocus();
+    if (!elIds.length && !linkIds.length) return;
+    svg.classList.add('focus');
+    elIds.forEach((id) => nodes[id] && nodes[id].classList.add('on'));
+    linkIds.forEach((id) => {
+      if (links[id]) { links[id].classList.add('on'); if (anim) links[id].classList.add('anim'); }
+      if (labels[id]) labels[id].classList.add('on');
+    });
+    if (selId && nodes[selId]) nodes[selId].classList.add('sel');
+  }
+
+  // ------------------------------------------------------------ выбор
+  const detail = $('#detail');
+  let current = null, scen = null, stepNo = 0;
+
+  function setHash(h) { try { history.replaceState(null, '', '#' + encodeURIComponent(h)); } catch (e) { /* file:// в некоторых браузерах */ } }
+
+  function select(id, step) {
+    const adapterId = adapterOwners.has(id) ? id : null;
+    if (adapterId) id = adapterOwners.get(adapterId);
+    const it = idx.get(id);
+    if (!it) return;
+    current = id; scen = null;
+    if (it.kind === 'scenario') { openScenario(it.obj, step || 0); return; }
+    const o = it.obj;
+    if (it.kind === 'element') {
+      const ls = linksOf(id);
+      const els = new Set([id]); ls.forEach((l) => { els.add(l.from); els.add(l.to); });
+      focus([...els], ls.map((l) => l.id), id);
+      detail.innerHTML = elementHtml(o, ls);
+    } else if (it.kind === 'link') {
+      focus([o.from, o.to], [id], null, true);
+      detail.innerHTML = linkHtml(o);
+    } else if (it.kind === 'rule') {
+      const use = ruleUse[id] || [];
+      const els = new Set(), ls = new Set();
+      use.forEach(({ sc, i }) => { const st = sc.steps[i]; stepElements(st).forEach((x) => els.add(x)); (st.links || []).forEach((x) => ls.add(x)); });
+      M.settings.filter((s) => (s.rules || []).includes(id)).forEach((s) => (s.elements || []).forEach((x) => els.add(x)));
+      focus([...els], [...ls]);
+      detail.innerHTML = ruleHtml(o, use);
+    } else if (it.kind === 'entity') {
+      const holders = M.elements.filter((e) => (e.stores || []).includes(id)).map((e) => e.id);
+      focus(holders, []);
+      detail.innerHTML = entityHtml(o, holders);
+    } else if (it.kind === 'setting') {
+      focus(o.elements || [], []);
+      detail.innerHTML = settingHtml(o);
+    } else if (it.kind === 'group') {
+      const els = M.elements.filter((e) => e.group === id).map((e) => e.id);
+      focus(els, []);
+      detail.innerHTML = `<div class="kind">Группа</div><h2>${esc(o.title)}</h2><p class="sub">${esc(o.sub || '')}</p>`;
+    }
+    setHash(adapterId || id);
+    markList();
+    detail.scrollTop = 0;
+    if (adapterId) document.getElementById(adapterId)?.scrollIntoView({ block: 'start' });
+  }
+
+  function clearSelection() {
+    current = null; scen = null; clearFocus(); markList();
+    detail.innerHTML = introHtml();
+    setHash('');
+  }
+
+  // ------------------------------------------------------------ панели
+  function introHtml() {
+    return `<div class="kind">Как пользоваться</div>
+      <p>Щёлкните элемент или связь на схеме — подсветятся соседи, здесь появится описание.</p>
+      <p>Слева: сценарии проходятся по шагам (← →), правила и данные подсвечивают места, где применяются.</p>
+      <p class="hint">Колесо мыши — масштаб, перетаскивание — сдвиг, Esc — сбросить выделение.</p>`;
+  }
+
+  function elementHtml(e, ls) {
+    const grp = e.group ? get(e.group) : null;
+    let h = `<div class="kind">${esc(M.types[e.type] || e.type)}</div><h2>${esc(e.title)}</h2>`;
+    if (e.sub) h += `<div class="sub">${esc(e.sub)}</div>`;
+    if (grp) h += `<p class="hint">Где: ${chip(grp.id, grp.title)}</p>`;
+    if (e.purpose) h += `<p>${fmt(e.purpose)}</p>`;
+    if (e.duties) h += `<h3>Обязанности</h3><ul>${e.duties.map((d) => `<li>${fmt(d)}</li>`).join('')}</ul>`;
+    if (e.functions) h += `<h3>Функции</h3><ul>${e.functions.map((f) => `<li>${fnLink(f)} · <code>${esc(f.call)}</code></li>`).join('')}</ul>`;
+    if (e.notes) h += e.notes.map((n) => `<p class="hint">${fmt(n)}</p>`).join('');
+    if (e.stores) h += `<h3>Хранит</h3>${e.stores.map((s) => chip(s, titleOf(s))).join('')}`;
+    if (ls.length) {
+      h += '<h3>Связи</h3>';
+      ls.forEach((l) => {
+        const out = l.from === e.id;
+        const other = out ? l.to : l.from;
+        const what = (l.ops || []).map((o) => plain(o.text)).slice(0, 2).join('; ');
+        h += `<span class="rel" data-go="${l.id}">${out ? '→' : '←'} <b>${esc(titleOf(other))}</b>${what ? ': ' + esc(what) : ''}</span>`;
+      });
+    }
+    const scs = scenariosOfElement(e.id);
+    if (scs.length) h += `<h3>Сценарии</h3>${scs.map((s) => chip(s.id, s.title)).join('')}`;
+    if (e.doc) h += `<a class="doc" href="${esc(docHref(e.doc))}">Подробное описание →</a>`;
+    if (e.adapters?.length) {
+      h += '<h3>Подробное описание адаптеров</h3>';
+      h += e.adapters.map((a) => `<section class="adapter-detail" id="${esc(a.id)}">
+        <h4>${esc(a.title)}</h4><div class="sub">${esc(a.sub)}</div>
+        <p>${fmt(a.purpose)}</p>
+        <ul>${a.duties.map((d) => `<li>${fmt(d)}</li>`).join('')}</ul>
+        <a class="doc" href="${esc(docHref(a.doc))}">Подробное описание →</a>
+      </section>`).join('');
+    }
+    return h;
+  }
+
+  function linkHtml(l) {
+    let h = `<div class="kind">Связь · ${esc((M.linkKinds[l.kind] || '').split(':')[0])}</div>
+      <h2>${chip(l.from, titleOf(l.from))} → ${chip(l.to, titleOf(l.to))}</h2>`;
+    const meta = [];
+    if (l.protocol) meta.push(`<tr><td>Протокол</td><td>${esc(l.protocol)}</td></tr>`);
+    if (l.auth) meta.push(`<tr><td>Доступ</td><td>${esc(l.auth)}</td></tr>`);
+    if (meta.length) h += `<table>${meta.join('')}</table>`;
+    if (l.ops) h += `<h3>Что передаётся</h3><ul>${l.ops.map((o) => `<li>${fmt(o.text)}${o.doc ? ` <a href="${esc(docHref(o.doc))}">контракт</a>` : ''}</li>`).join('')}</ul>`;
+    const scs = scenariosOfLink(l.id);
+    if (scs.length) h += `<h3>Сценарии</h3>${scs.map((s) => chip(s.id, s.title)).join('')}`;
+    return h;
+  }
+
+  function ruleHtml(r, use) {
+    let h = `<div class="kind">Правило · ${esc(r.id)}</div><h2>${esc(r.title)}</h2><p>${fmt(r.text)}</p>`;
+    const sets = M.settings.filter((s) => (s.rules || []).includes(r.id));
+    if (sets.length) h += `<h3>Настройки</h3>${sets.map((s) => chip(s.id)).join('')}`;
+    if (use.length) {
+      h += '<h3>Где применяется</h3>';
+      use.forEach(({ sc, i }) => { h += `<span class="rel" data-go="${sc.id}" data-step="${i + 1}"><b>${esc(sc.title)}</b>, шаг ${i + 1}: ${esc(plain(sc.steps[i].text))}</span>`; });
+    }
+    return h;
+  }
+
+  function entityHtml(en, holders) {
+    let h = `<div class="kind">Данные</div><h2>${esc(en.title)}</h2>`;
+    if (en.text) h += `<p>${fmt(en.text)}</p>`;
+    if (holders.length) h += `<p class="hint">Хранится: ${holders.map((x) => chip(x, titleOf(x))).join('')}</p>`;
+    if (en.fields) h += `<h3>Поля</h3><table>${en.fields.map(([n, d]) => `<tr><td>${esc(n)}</td><td>${fmt(d)}</td></tr>`).join('')}</table>`;
+    if (en.related) h += `<h3>Связана с</h3>${en.related.map((x) => chip(x, titleOf(x))).join('')}`;
+    return h;
+  }
+
+  function settingHtml(s) {
+    let h = `<div class="kind">Настройка</div><h2><code>${esc(s.id)}</code></h2><p>${fmt(s.text)}</p>
+      <table><tr><td>По умолчанию</td><td>${esc(s.value)}</td></tr><tr><td>Где задаётся</td><td>${fmt(s.where)}</td></tr></table>`;
+    if (s.rules) h += `<h3>Правила</h3>${s.rules.map((r) => chip(r, `${r} ${titleOf(r)}`)).join('')}`;
+    return h;
+  }
+
+  function openScenario(sc, n) {
+    scen = sc; stepNo = Math.max(0, Math.min(n, sc.steps.length)); current = sc.id;
+    if (stepNo === 0) {
+      const els = new Set(), ls = new Set();
+      sc.steps.forEach((st) => { stepElements(st).forEach((x) => els.add(x)); (st.links || []).forEach((x) => ls.add(x)); });
+      focus([...els], [...ls]);
+    } else {
+      const st = sc.steps[stepNo - 1];
+      focus(stepElements(st), st.links || [], null, true);
+    }
+    let h = `<div class="kind">Сценарий · ${esc(sc.id)}${stepNo ? ` — шаг ${stepNo} из ${sc.steps.length}` : ''}</div><h2>${esc(sc.title)}</h2>`;
+    if (stepNo === 0) {
+      h += `<p><b>Когда:</b> ${fmt(sc.trigger)}</p>`;
+    } else {
+      const st = sc.steps[stepNo - 1];
+      h += `<p style="font-size:14px">${fmt(st.text)}</p>`;
+      if (st.fn && fns[st.fn]) h += `<p class="hint">Функция: ${fnLink(fns[st.fn].f)} · ${esc(fns[st.fn].owner.title)}</p>`;
+      if (st.rules) h += `<div>${st.rules.map((r) => chip(r, `${r} ${titleOf(r)}`)).join('')}</div>`;
+    }
+    h += `<div class="nav"><button id="prev" ${stepNo === 0 ? 'disabled' : ''}>← Назад</button>
+      <button id="next" ${stepNo === sc.steps.length ? 'disabled' : ''}>${stepNo === 0 ? 'Начать →' : 'Вперёд →'}</button>
+      <span class="keys">клавиши ← →</span></div>`;
+    h += `<ol class="steps">${sc.steps.map((st, i) => `<li data-step="${i + 1}" class="${i + 1 === stepNo ? 'cur' : ''}">${fmt(st.text)}</li>`).join('')}</ol>`;
+    h += `<p><b>Результат:</b> ${fmt(sc.result)}</p>`;
+    detail.innerHTML = h;
+    $('#prev').onclick = () => openScenario(sc, stepNo - 1);
+    $('#next').onclick = () => openScenario(sc, stepNo + 1);
+    detail.querySelectorAll('.steps li').forEach((li) => { li.onclick = () => openScenario(sc, +li.dataset.step); });
+    setHash(stepNo ? `${sc.id}/${stepNo}` : sc.id);
+    markList();
+  }
+
+  // переходы по чипам и строкам связей
+  detail.addEventListener('click', (e) => {
+    const a = e.target.closest('[data-go]');
+    if (!a) return;
+    e.preventDefault();
+    select(a.dataset.go, a.dataset.step ? +a.dataset.step : 0);
+  });
+
+  // ------------------------------------------------------------ списки
+  const TABS = [
+    ['scenario', 'Сценарии', () => M.scenarios],
+    ['rule', 'Правила', () => M.rules],
+    ['entity', 'Данные', () => M.entities],
+    ['setting', 'Настройки', () => M.settings],
+    ['element', 'Элементы', () => M.elements],
+  ];
+  let tab = 'scenario';
+  const tabsEl = $('#tabs'), listEl = $('#list'), q = $('#q');
+  tabsEl.innerHTML = TABS.map(([k, t]) => `<button data-tab="${k}">${t}</button>`).join('');
+  tabsEl.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; tab = b.dataset.tab; q.value = ''; renderList(); });
+
+  function itemText(kind, o) {
+    if (kind === 'setting') return o.id;
+    return o.title || o.id;
+  }
+  function searchable(kind, o) {
+    const parts = [o.id, o.title, o.sub, o.text, o.purpose, o.trigger, o.result, o.where, o.value];
+    (o.duties || []).forEach((x) => parts.push(x));
+    (o.adapters || []).forEach((a) => parts.push(a.id, a.title, a.sub, a.purpose, ...a.duties));
+    (o.functions || []).forEach((f) => parts.push(f.title, f.call));
+    (o.fields || []).forEach((f) => parts.push(f[0], f[1]));
+    (o.ops || []).forEach((x) => parts.push(x.text));
+    (o.steps || []).forEach((x) => parts.push(x.text));
+    if (kind === 'link') parts.push(titleOf(o.from), titleOf(o.to));
+    return parts.filter(Boolean).join(' ').toLowerCase();
+  }
+  function renderList() {
+    const s = q.value.trim().toLowerCase();
+    tabsEl.querySelectorAll('button').forEach((b) => b.classList.toggle('on', !s && b.dataset.tab === tab));
+    let rows = [];
+    if (s) {
+      for (const [id, it] of idx) {
+        if (it.kind === 'group') continue;
+        if (searchable(it.kind, it.obj).includes(s)) rows.push([it.kind, it.obj]);
+      }
+    } else {
+      const t = TABS.find((x) => x[0] === tab);
+      rows = t[2]().map((o) => [tab, o]);
+    }
+    listEl.innerHTML = rows.length ? rows.map(([k, o]) => {
+      const label = k === 'link' ? `${titleOf(o.from)} → ${titleOf(o.to)}` : itemText(k, o);
+      const showId = k === 'rule' || k === 'scenario';
+      return `<button class="item" data-go="${esc(o.id)}">${showId ? `<span class="id">${esc(o.id)}</span>` : ''}<span>${esc(label)}</span>${s ? `<span class="k">${KIND[k]}</span>` : ''}</button>`;
+    }).join('') : '<div class="hint" style="padding:6px">Ничего не найдено</div>';
+    markList();
+  }
+  function markList() {
+    const cur = scen ? scen.id : current;
+    listEl.querySelectorAll('.item').forEach((b) => b.classList.toggle('on', b.dataset.go === cur));
+  }
+  listEl.addEventListener('click', (e) => { const b = e.target.closest('.item'); if (b) select(b.dataset.go); });
+  q.addEventListener('input', renderList);
+  q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { const b = listEl.querySelector('.item'); if (b) select(b.dataset.go); } });
+
+  // ------------------------------------------------------------ масштаб и сдвиг
+  const C = M.meta.canvas;
+  let vb = { x: 0, y: 0, w: C.w, h: C.h };
+  const applyVB = () => svg.setAttribute('viewBox', `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
+  function fit() { vb = { x: -10, y: -10, w: C.w + 20, h: C.h + 20 }; applyVB(); }
+  function toSvg(cx, cy) { const p = svg.createSVGPoint(); p.x = cx; p.y = cy; return p.matrixTransform(svg.getScreenCTM().inverse()); }
+  function zoomAt(k, cx, cy) {
+    const p = toSvg(cx, cy);
+    vb.x = p.x - (p.x - vb.x) * k; vb.y = p.y - (p.y - vb.y) * k; vb.w *= k; vb.h *= k; applyVB();
+  }
+  svg.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(e.deltaY > 0 ? 1.12 : 1 / 1.12, e.clientX, e.clientY); }, { passive: false });
+  let drag = null, dragged = false;
+  svg.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    drag = { x: e.clientX, y: e.clientY, vx: vb.x, vy: vb.y, k: 1 / svg.getScreenCTM().a };
+    dragged = false;
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!dragged && Math.hypot(dx, dy) < 4) return;
+    dragged = true; svg.classList.add('drag');
+    vb.x = drag.vx - dx * drag.k; vb.y = drag.vy - dy * drag.k; applyVB();
+  });
+  window.addEventListener('pointerup', () => { drag = null; svg.classList.remove('drag'); setTimeout(() => { dragged = false; }, 0); });
+  svg.addEventListener('click', () => { if (!dragged) clearSelection(); });
+  const mid = () => { const r = svg.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  $('#zin').onclick = () => zoomAt(1 / 1.25, ...mid());
+  $('#zout').onclick = () => zoomAt(1.25, ...mid());
+  $('#fit').onclick = fit;
+
+  // Снимок карты в ссылке на документ, чтобы вернуться к тому же месту.
+  function addMapReturn(e) {
+    const link = e.target.closest('a[href^="doc.html?"]');
+    if (!link) return;
+    const map = new URLSearchParams({
+      view: [vb.x, vb.y, vb.w, vb.h].join(','),
+      tab, q: q.value, listScroll: listEl.scrollTop, detailScroll: detail.scrollTop,
+    });
+    const doc = new URL(link.href);
+    doc.searchParams.set('map', `?${map}${location.hash}`);
+    link.setAttribute('href', `doc.html${doc.search}${doc.hash}`);
+  }
+  detail.addEventListener('pointerdown', addMapReturn);
+  detail.addEventListener('click', addMapReturn);
+
+  // ------------------------------------------------------------ клавиши и тема
+  document.addEventListener('keydown', (e) => {
+    if (e.target === q) return;
+    if (e.key === 'Escape') clearSelection();
+    if (scen && e.key === 'ArrowRight') openScenario(scen, stepNo + 1);
+    if (scen && e.key === 'ArrowLeft') openScenario(scen, stepNo - 1);
+  });
+  const root = document.documentElement;
+  try { const t = localStorage.getItem('camrec-theme'); if (t) root.dataset.theme = t; } catch (e) { /* нет доступа к хранилищу */ }
+  $('#theme').onclick = () => {
+    const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+    root.dataset.theme = dark ? 'light' : 'dark';
+    try { localStorage.setItem('camrec-theme', root.dataset.theme); } catch (e) { /* нет доступа к хранилищу */ }
+  };
+
+  // ------------------------------------------------------------ старт
+  const map = new URLSearchParams(location.search);
+  const view = (map.get('view') || '').split(',').map(Number);
+  if (view.length === 4 && view.every(Number.isFinite) && view[2] > 0 && view[3] > 0) {
+    const [x, y, w, h] = view;
+    vb = { x, y, w, h };
+    applyVB();
+  } else fit();
+  const savedTab = map.get('tab');
+  if (TABS.some(([id]) => id === savedTab)) tab = savedTab;
+  q.value = map.get('q') || '';
+  renderList();
+  const h = decodeURIComponent(location.hash.slice(1));
+  if (h) { const [id, st] = h.split('/'); if (idx.has(id) || adapterOwners.has(id)) select(id, st ? +st : 0); else detail.innerHTML = introHtml(); }
+  else detail.innerHTML = introHtml();
+  listEl.scrollTop = Number(map.get('listScroll')) || 0;
+  detail.scrollTop = Number(map.get('detailScroll')) || 0;
+})();
+</script>
+</body>
+</html>

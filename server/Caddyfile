@@ -1,0 +1,45 @@
+{
+	# Клиенты, которые ходят по IP, не присылают имя сервера (SNI) — отдаём сертификат на этот IP.
+	# <IP> — IP-адрес сервера: замените в обоих местах перед запуском.
+	default_sni <IP>
+}
+
+https://<IP> {
+	tls internal
+
+	log {
+		output file /logs/caddy.log {
+			roll_keep_for 336h
+		}
+		level ERROR
+	}
+
+	@noauth not header Authorization "Bearer {$API_TOKEN}"
+
+	# route выполняет правила в написанном порядке: сначала проверка доступа, потом остальное.
+	# С токеном ходит домашний ПК; без токена — браузер телефона, у него Caddy спрашивает логин и пароль (BR-13).
+	route {
+		basic_auth @noauth {
+			{$WEB_USER} {$WEB_PASSWORD_HASH}
+		}
+
+		# Только файлы: запросы /v1/segments/queue и /v1/segments/downloaded идут в recorder.
+		@segmentFiles path_regexp segmentFiles ^/v1/segments/.+[.](ts|m4s)$
+		handle @segmentFiles {
+			@ts path *.ts
+			header @ts Content-Type video/mp2t
+			@m4s path *.m4s
+			header @m4s Content-Type video/iso.segment
+			root * /srv
+			file_server
+		}
+		handle /v1/* {
+			reverse_proxy ms-cam-recorder:8080
+		}
+		# Страница для телефона (BR-31).
+		handle {
+			root * /srv/web
+			file_server
+		}
+	}
+}
